@@ -11,6 +11,9 @@ answer, six months later, *"why did we pick this?"* without rebuilding the reaso
 ├── profile.md                            # only without Mentat (see SKILL.md)
 ├── journal.md                            # only without Mentat: /alterego wrap closings, one section per date
 ├── personas/                             # custom personas, created by /alterego persona new
+├── preferences.md                        # the three choices asked once (see preferences.md)
+├── aliases.sh                            # terminal aliases, written by scripts/install-aliases.sh
+├── studies/                              # cheatsheets from /alterego study, on request
 ├── briefings/                            # /alterego daily pages, one per date (briefing.md)
 ├── work/                                 # working files, one folder per project (below)
 │   └── <project>/
@@ -56,8 +59,8 @@ MR.
   `basename "$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")"`.
   Outside a git repository, the name the user gives the work.
 - **File names** keep the date first: `specs/2026-09-30-<topic>-design.md`,
-  `plans/2026-09-30-<feature>.md`, `mikado/<slug>.md`, `tours/tour.md`,
-  `analyses/analysis.md`, `reports/2026-09-30-<slug>.html`.
+  `plans/2026-09-30-<feature>.md`, `mikado/<slug>.md`, `tours/2026-09-30-<focus>.md`,
+  `analyses/2026-09-30-<scope>.md`, `reports/2026-09-30-<slug>.html`.
 - **A path the user names wins**, including one inside the repository. That is
   their call; never the default.
 - Create the folders on the first write, without announcing it.

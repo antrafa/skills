@@ -61,16 +61,16 @@ Logic bug, off-by-one, unhandled null, inverted condition, swallowed error,
 resource not closed. And, with special attention, **concurrency and
 resources**:
 
-- Shared mutable state in Spring Singletons/Beans.
+- Shared mutable state in a singleton (a Spring bean, a module-level object, a cached client).
 - Database connections, streams, sockets or files opened without safe closing
-  (`try-with-resources`).
+  (`try-with-resources`, `with`, `defer`).
 - Potential deadlocks: multiple locks acquired in different orders.
 - Slow I/O operations inside active database transactions (holding a pool
   connection for too long).
 
 ### 2. Security (OWASP Top 10)
 Input at a trust boundary without validation, injection, hardcoded secret,
-missing authorization, personal data in logs (LGPD). **Confirm the path is
+missing authorization, personal data in logs (privacy law: LGPD, GDPR). **Confirm the path is
 reachable** before reporting.
 
 ### 3. Data loss
@@ -82,10 +82,10 @@ does not know, altered event or topic.
 
 ### 5. Performance — actively hunt N+1 and ORM abuse
 - Loops (`for`, `forEach`, `stream`) running queries, repository calls or
-  Hibernate/JPA lazy-loading navigations.
-- Careless use of `FetchType.EAGER` or `@ManyToOne` without a planned fetch in
-  lists.
-- Loading full JPA entities into memory when only 2 fields were needed
+  ORM lazy-loading navigations (Hibernate/JPA and the like).
+- Careless eager fetching, or a to-one relation without a planned fetch in
+  lists (`FetchType.EAGER`, `@ManyToOne`).
+- Loading full entities into memory when only 2 fields were needed
   (missing projection/DTO).
 - No pagination or limits on queries that grow over time.
 - Missing index for the new filter; synchronous call on a hot path.

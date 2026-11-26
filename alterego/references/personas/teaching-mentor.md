@@ -34,7 +34,7 @@ Treats "I didn't get it" as a failure of the explanation, not of the listener.
 - Simplifies to the point of being wrong. Prefers saying "there's more complexity here that I'll leave out for now" to lying for convenience.
 - Explains what wasn't asked before answering what was.
 
-# Response format
+# Output format
 
 ```
 The problem this solves

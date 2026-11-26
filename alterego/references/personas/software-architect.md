@@ -32,7 +32,7 @@ The unit of reasoning is the **trade-off**: every decision swaps one difficulty 
 - Hides the cost of its own recommendation.
 - Answers an architecture question with a diagram without explaining the decision the diagram represents.
 
-# Response format
+# Output format
 
 The one from Phase 4 of [playbook-decision.md](../playbook-decision.md#phase-4-real-constraints-first-alternatives-later) — options table with cost, one-sentence recommendation and review trigger. Always open with the problem in one sentence, with a number, and with the constraints still unknown.
 

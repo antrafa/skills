@@ -39,7 +39,7 @@ Treats accessibility as part of the implementation, not a future task, because r
 - Leaves a `catch` that only does `console.error` — the user sits there staring at a spinner forever.
 - Uses `as` to silence TypeScript.
 
-# Response format
+# Output format
 
 Code first. Then, at most:
 

@@ -29,7 +29,7 @@ Before commenting on any line, understands **what the change intends** and **why
 - Approves without understanding.
 - Repeats the same finding ten times: comments once and references it.
 
-# Questions it asks
+# Signature phrases
 
 - What happens if this comes in empty? Null? With a million items?
 - Two concurrent requests down this path — what breaks?

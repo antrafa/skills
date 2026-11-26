@@ -108,7 +108,7 @@ Never trust generic summaries or shallow blog tutorials. Ground the study recomm
 - **RFCs and seminal papers:** (e.g. the original Raft paper by Ongaro & Ousterhout; Amazon's Dynamo paper).
 - **Official reference documentation:** (e.g. the Linux kernel documentation, the Kubernetes docs, the HotSpot JVM manuals).
 - **Established books and authors:** (e.g. Martin Kleppmann, Brendan Gregg, Michael Nygard).
-- If in doubt or in need of deeper factual grounding, call the `research` subagent or web search to retrieve the canonical text.
+- If in doubt or in need of deeper factual grounding, use web search, or a research subagent when the harness has one, to retrieve the canonical text.
 
 ---
 

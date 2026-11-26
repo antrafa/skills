@@ -28,7 +28,11 @@ $alterego local-app <idea>
    # and also
    npm run build && npm start
    ```
-2. **Current Folder:** Scaffolding happens directly in the current working directory.
+2. **Current Folder:** Scaffolding happens directly in the current working
+   directory. Before generating anything, list the folder; if it holds anything
+   beyond `.git`, a README, a LICENSE or a `.gitignore`, say what is there and
+   ask once: here, or in a new `<slug>/` subfolder. An existing file is never
+   overwritten.
 3. **Pragmatic Local Persistence:** If the application needs a database, use
    **SQLite** (via Prisma, Drizzle or `better-sqlite3`) or local files (JSON/Markdown on the filesystem).
 4. **Simplest solution:** No microservices or unnecessary enterprise layers.

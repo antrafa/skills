@@ -15,17 +15,18 @@ an ADR.
 ---
 
 ## The Tutor rule (learning mode in architecture)
-The profile says what the user has mastered and what is still developing (the
-*Level per topic* field in [onboarding.md](onboarding.md#profile-file-structure),
-or the *Domains* and *Gaps* sections of an older profile). Use that to calibrate
-the decision:
-- Topic marked **developing** in the profile: treat the gap as **decision and
+The profile grades each topic as novice, competent, proficient or expert (the
+*Level per topic* field in [onboarding.md](onboarding.md#profile-file-structure);
+an older profile may have *Domains* and *Gaps* sections instead: Domains reads
+as expert, Gaps as novice). Use that to calibrate the decision:
+- Topic graded **novice** or **competent**: treat the gap as **decision and
   trade-off**, not a conceptual lecture, unless the developer corrects you on
   the spot. Do not explain what the technology is; **explain the trade-off and
   the choice criterion in depth**, why one approach was passed over and what
   operational constraint it imposes. Here, teaching the rationale is part of
-  the deliverable.
-- Topic the profile marks as a **domain**: go straight to the point, no didactic preamble.
+  the deliverable. For a novice, the mechanism comes first, in one or two
+  sentences, then the trade-off.
+- Topic graded **proficient** or **expert**: go straight to the point, no didactic preamble.
 - No profile: assume seniority and go straight; open up the rationale if asked.
 
 ---

@@ -60,12 +60,12 @@ with its CSS inside. Top to bottom:
    first step (`daily`'s answer); a lede with why it comes first and how long
    it takes; and the counts in sentences, the number in bold ("**3 people**
    waiting for you · 4 meetings today · 2 tickets need action").
-3. **Waiting for you:** chat and mail together, oldest first.
-4. **Today's calendar.**
-5. **Tickets:** the ones needing action, then the grouped notifications in a
+2. **Waiting for you:** chat and mail together, oldest first.
+3. **Today's calendar.**
+4. **Tickets:** the ones needing action, then the grouped notifications in a
    collapsed `<details>`.
-6. **Pending items**, and the one resurfaced learning (`daily` step 7).
-7. **News**, each with its link.
+5. **Pending items**, and the one resurfaced learning (`daily` step 7).
+6. **News**, each with its link.
 
 Every item links to its source, so it opens in one click.
 

@@ -95,12 +95,12 @@ An explicit deadlock detection in one dump can already be enough evidence for th
 ### 4. Database traffic as a clue
 Prefer existing metrics or traces for the operation. If you need to observe the network, filter the database host and port in the relevant network namespace, with a limited window:
 ```bash
-# Linux with timeout and tcpdump available; replace the IP with the target database.
+# Linux with timeout and tcpdump available; replace the IP and the port (5432, 3306, 1521...) with the target database's.
 # Up to 10 seconds or 5000 packets; preserve stderr and the timestamps.
-timeout -s INT 10s tcpdump -i any -nn -q -tttt -c 5000 'host <db-ip> and tcp port 1521'
+timeout -s INT 10s tcpdump -i any -nn -q -tttt -c 5000 'host <db-ip> and tcp port <db-port>'
 
 # Sample of established TCP connections (does not count queries):
-ss -Htn state established '( dport = :1521 )'
+ss -Htn state established '( dport = :<db-port> )'
 ```
 `-c 5000` is a capture limit, not a query measurement. Record the real duration, packets captured/dropped and any errors; termination by `timeout` is expected when the window is reached. If the tool or permission is missing, record the gap and use the existing observability.
 

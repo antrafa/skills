@@ -102,9 +102,10 @@ frontmatter `description`. Close with a short pointer:
 ### E. Show Persona Details (`/alterego persona info <name>`)
 Reads the persona file (same resolution order as B) and renders the full card, containing:
 - **Identity**
-- **How it operates / analyzes**
+- **How it works** (the card's own "How it ..." section)
+- Any extra sections the card has (repertoire, priority), in the card's order
 - **Always / Never**
-- **Output format**
+- **Output format**, when the card has one
 - **Signature phrases**
 
 ### F. Create Your Own Persona (`/alterego persona new <name>`)
@@ -122,7 +123,7 @@ is born here.
    - How does it hand back the result (output format)?
 3. **Write the card** with the same structure as the catalog files: frontmatter
    `name` and `description` (one line, in the lens's own voice), then *Identity*,
-   *How it analyzes*, *Finding priority*, *Always*, *Never*, *Output format*
+   *How it analyzes*, *Finding priority* (only when the lens ranks findings), *Always*, *Never*, *Output format*
    and *Signature phrases*. Use [appsec.md](personas/appsec.md) as the density
    template: a long card dilutes the lens.
 4. **Show the whole card, save it to `~/.alterego/personas/<name>.md`** (create

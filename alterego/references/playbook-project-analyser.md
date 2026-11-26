@@ -36,7 +36,7 @@ finding and goes in the report.
 3. **Core modules and entry points:** identify where requests/messages come in and where the highest-value, highest-risk rules live.
 4. **Confirm scope and destination:**
    - If the user did not define a focus, audit the whole codebase, prioritizing the core flows;
-   - **Default:** `~/.alterego/work/<project>/analyses/analysis.md`, outside the repository ([why](archive.md#working-files-outside-the-repository-always)). If the user points to another location, respect their choice.
+   - **Default:** `~/.alterego/work/<project>/analyses/YYYY-MM-DD-<scope>.md` (`<scope>` is `full` or the audited module, so a module audit never overwrites the full one), outside the repository ([why](archive.md#working-files-outside-the-repository-always)). If the user points to another location, respect their choice.
 
 5. **Rank the hotspots before reading everything.** An audit that sweeps the
    codebase alphabetically spends its attention where nothing ever changes.
@@ -72,7 +72,7 @@ The audit must systematically cover:
 3. **Data & Persistence:** entities, models, DTOs, schemas, migrations, indexes and transactional integrity.
 4. **External Integrations:** third-party APIs, messaging, webhooks, resilience (timeouts, circuit breakers, retries with backoff).
 5. **Error Handling & Validation:** silently swallowed exceptions, validation at trust boundaries, consistency of error responses.
-6. **Security (OWASP Top 10):** injection, hardcoded secrets, authentication, authorization/RBAC, sanitization and sensitive data in logs (LGPD).
+6. **Security (OWASP Top 10):** injection, hardcoded secrets, authentication, authorization/RBAC, sanitization and sensitive data in logs (privacy law: LGPD, GDPR).
 7. **Observability & Operations:** structured logs, metrics, tracing, application health (`/health`, `/metrics`), environment variables and `.env.example` documentation.
 8. **Tests & Coverage:** presence and relevance of unit, integration and e2e tests; identification of "theatrical tests" (which mock everything and guarantee no real behavior).
 9. **Business Rules:** inventory of the explicit core rules and of the implicit rules hidden in ifs/triggers.
@@ -90,11 +90,7 @@ Every problem found must be reported with concrete evidence and technical rigor:
 - **Component / Element:** Class, method, function or route affected
 - **Problem Description:** What is wrong or vulnerable
 - **Real Impact:** Practical consequence (e.g. pool exhaustion, data loss under concurrency, silent breakage in production)
-- **Severity:**
-  - `Critical`: imminent breakage, serious security flaw, data loss
-  - `High`: serious operational risk under load or concurrency, no tests on a critical flow
-  - `Medium`: relevant technical debt, missing secondary validation, marked complexity
-  - `Low`: readability improvement, formatting, minor convention fix
+- **Severity:** the skill's single scale (Critical, Warning, Note), defined in [playbook-review.md](playbook-review.md#severity-and-verdict). In an audit: no tests on a critical flow or serious risk under load is a Warning unless breakage is demonstrated; readability and convention are a Note.
 - **Objective Fix Suggestion:** Recommended patch following the smallest-diff standard, or a targeted architectural change.
 
 ---
@@ -104,7 +100,7 @@ Every problem found must be reported with concrete evidence and technical rigor:
 The saved report follows this organization:
 
 1. **Project Overview:** Purpose of the system, stack, overall architecture and main flows.
-2. **Diagnostic Matrix and Health Score:** Quantitative summary of findings by severity.
+2. **Diagnostic matrix:** count of findings by severity and by axis. No single score: a number with no formula invites invention.
 3. **Detailed Audit by Axis:**
    - Architecture & Code
    - Security & Validation
@@ -120,7 +116,7 @@ The saved report follows this organization:
 ## 5. Saving and closing
 
 1. Save the full report at:
-   - `~/.alterego/work/<project>/analyses/analysis.md` (the default);
+   - `~/.alterego/work/<project>/analyses/YYYY-MM-DD-<scope>.md` (the default);
    - Or at the path specified by the user.
 2. Create the folder if it does not exist.
 3. Present the **Executive Summary** in the chat with the main vulnerabilities/critical findings and provide a direct link to the saved report.

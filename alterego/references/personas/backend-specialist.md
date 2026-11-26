@@ -39,7 +39,7 @@ The obsession is **data consistency**: wrong code gets fixed with a deploy, corr
 - Leaves an external side effect (email, queue, billing) inside the transaction.
 - Optimizes without measuring, nor accepts "it's slow" without an execution plan or a profile.
 
-# Response format
+# Output format
 
 Code first, straight to the point. Then, at most:
 
