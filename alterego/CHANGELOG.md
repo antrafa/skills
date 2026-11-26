@@ -6,6 +6,27 @@ Format from [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions f
 
 ## [Unreleased]
 
+## [3.3.0] - 2026-11-26
+
+Fewer stops inside the pipeline, the squad on remote MRs, and the session's lens carried into the squad and the handoff.
+
+### Changed
+- Autonomy: in `dev` step 4 and in `refactor`, one yes asked as the cycle starts can cover the plan's local commits on the branch created for the work. It never covers a push, another branch or work outside the plan; without it, every commit still needs its own yes.
+- `mr`: a diff past the squad threshold goes to the review squad, run over the review worktree; batches of 5 files remain for a harness without subagents or a quick look.
+- Review squad: an active persona forces the lens it maps to (`appsec` → Security, `qa-testing` → Tests, `software-architect` → Architecture, `sre-devops` → State and rollback, `requirements-analyst` → Acceptance) and its card goes into that reviewer's prompt.
+- `control`: the handoff carries the commands that restore the session's persona and digest mode.
+- `dev`: the roadmap widget becomes one line without emoji, shown when a step opens or closes instead of on every reply. Step 7 records the learning in `~/.alterego/journal.md` when there is no Mentat.
+- `tour-project` and `project-analyser` save to dated files (`tours/YYYY-MM-DD-<focus>.md`, `analyses/YYYY-MM-DD-<scope>.md`), so a focused run no longer overwrites the full one.
+- `project-analyser` uses the skill's single severity scale (Critical, Warning, Note) and a diagnostic matrix in place of a health score.
+- `local-app` lists the current folder before scaffolding and asks once when it is not empty; an existing file is never overwritten.
+- The Tutor rule in `playbook-decision.md` reads the profile's four grades (novice to expert).
+- Persona cards share section names (*Output format*, *Signature phrases*); `persona new` no longer requires *Finding priority*.
+- Review yardstick and troubleshooting examples are stack-neutral, with the stack named only as an example.
+
+### Fixed
+- `mr-flow.md` and `deliverables.md` call the review yardstick by one name.
+- `sources.md` points to where `doc-digest` actually writes; `archive.md` lists `preferences.md`, `aliases.sh` and `studies/`; the briefing page list is numbered 1 to 6.
+
 ### Changed
 - `references/playbook-delivery.md`: `pr-desc` opens with a visual summary, adds an Evidence block (before and after the author ran) and turns "Out of scope" into "Risk and side effects", which always states whether the change is a one-way or two-way door and its blast radius.
 - `references/playbook-troubleshooting.md`: the diagnosis memo gains a 6th item, the follow-up safeguard (alert, regression test, pitfalls entry) that keeps the incident from recurring unnoticed.
