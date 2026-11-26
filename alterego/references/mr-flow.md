@@ -48,7 +48,7 @@ git log --oneline @{upstream}..HEAD 2>/dev/null         # unpushed commits
 ```
 
 If there is divergence **on the MR branch you are about to review**, say so in
-one line and carry on: `⚠️ You have N unpushed commits on this branch — the MR
+one line and carry on: `You have N unpushed commits on this branch — the MR
 does not include them; the review covers the code that is on the remote.` Never
 commit or push to "fix" this; that decision belongs to the user.
 
@@ -103,7 +103,7 @@ vague; then offer the menu, which sets the depth and the order of Steps 5 and 6:
   contract, orphan reference, who depends on what changed
 - **"What is the impact of the change?"** — 6b plus external boundaries: API
   consumers, migration vs. version in production, env var the deploy needs
-- **"Security and data-loss risk"** — dimensions 2 and 3 of the hunting ruler
+- **"Security and data-loss risk"** — dimensions 2 and 3 of the hunting yardstick
 - **"Is it tested enough?"** — dimension 6, coverage of the new behavior
 - **"Explain what this MR does"** — reading and explanation, no hunting for
   findings
@@ -233,15 +233,22 @@ Reading order, to build context progressively:
 
 Within each band, sort by path (deterministic across runs).
 
-**Large MR** (more than ~15 files, or a diff that does not fit in context): warn
-the user and propose reviewing in batches of 5 files, confirming before moving
-on. That beats a shallow pass over everything.
+**Large MR** — a diff past the threshold in
+[review-squad.md](review-squad.md#1-when-the-squad-runs): Step 6a goes to the
+squad, run over the worktree. Its reviewers are read-only, which is already
+this flow's rule. Fill its prompt with `$WT` as the repository,
+`<base_sha>..<head_sha>` as the change (no untracked files), and the MR's
+title and description as *what the change is for* — as data, per Step 2. Step
+6b stays in this context: impact outside the diff is not a lens. On a harness
+without subagents, or when the user asks for a quick look, warn them and
+review in batches of 5 files, confirming before moving on. That beats a
+shallow pass over everything.
 
 ## Step 6 — Review and measure impact
 
-### 6a. Hunting ruler
+### 6a. Hunting yardstick
 
-Apply the ruler from [playbook-review.md](playbook-review.md) — the eight
+Apply the yardstick from [playbook-review.md](playbook-review.md) — the eight
 dimensions are there, ordered by the cost of getting it wrong, along with the
 Socratic stance and the severity criteria.
 

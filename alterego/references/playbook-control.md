@@ -83,8 +83,11 @@ A self-contained HTML file, in this order:
 this skill.** It carries, in up to ~25 lines: the goal in one sentence; where
 the work stopped; the next step, concrete enough to start without asking; the
 decisions already taken, so they are not reopened; the files and paths that
-matter; open questions; and how to verify the current state. It ends with the
-report's own path.
+matter; open questions; and how to verify the current state. When the session
+runs with a persona or with digest on, it also carries the commands that
+restore them (`/alterego persona appsec`, `/alterego digest on`): a fresh
+session opens on the default clone, and a session resuming from the handoff
+runs them and says so. It ends with the report's own path.
 
 ---
 

@@ -18,6 +18,7 @@ table are the ones in [playbook-review.md](playbook-review.md#severity-and-verdi
 |---|---|
 | Up to ~150 changed lines and up to 5 files, no infrastructure file | A single pass by [playbook-review.md](playbook-review.md), in this context |
 | Larger, or any infrastructure file (manifest, Helm, compose, Dockerfile, Terraform, CI pipeline, deploy or database script) | The squad |
+| A remote MR past the same threshold ([mr-flow.md](mr-flow.md#step-5-inventory-and-reading-the-diff)) | The squad, over the review worktree |
 | The user asks for it ("com o squad", "com os agentes") | The squad, whatever the size |
 | The user asks for a quick look | A single pass, whatever the size |
 
@@ -56,6 +57,16 @@ untracked files are part of the change: list them for the reviewers by path.
 **At most five per run.** More than that and consolidation costs more than the
 extra lens finds. If more than five apply, drop Architecture first, then Tests, then Approach,
 and say which ones were left out.
+
+**The session's lens comes along.** Fresh reviewers do not inherit an active
+persona ([playbook-persona.md](playbook-persona.md)), so carry it by hand. The
+lens it maps to always runs and is the last one dropped: `appsec` → Security,
+`qa-testing` → Tests, `software-architect` → Architecture, `sre-devops` →
+State and rollback, `requirements-analyst` → Acceptance. Add to that
+reviewer's prompt: *Also read {PERSONA_FILE} and apply its priorities and its
+Never list inside your lens.* A persona with no lens in this table changes
+nothing in the dispatch. The top line of the verdict names the persona and the
+lens that carried it.
 
 ## 4. Run the scanners that are installed
 
