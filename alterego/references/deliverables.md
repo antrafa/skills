@@ -119,7 +119,7 @@ are no findings, answer with the verdict and the verified scope, without filling
 in the problem and fix blocks.
 
 This is the **formal** template. For a remote MR in the terminal, use the dense
-format from `references/mr-flow.md`; the criteria, severity and verdict ruler
+format from `references/mr-flow.md`; the criteria, severity and verdict yardstick
 are in `references/playbook-review.md`.
 
 ````markdown
@@ -208,6 +208,6 @@ request calls for it, with explicit premises and dependencies.
 
 ## 7. Closing a Step in the Dev Pipeline (`/alterego dev`)
 
-The roadmap widget and the Safe Context-Clear notice are in
-[playbook-dev.md](playbook-dev.md#guided-conduction-the-mandatory-roadmap-widget).
+The roadmap line and the Safe Context-Clear notice are in
+[playbook-dev.md](playbook-dev.md#guided-conduction-the-roadmap-line).
 There is no second version of them.

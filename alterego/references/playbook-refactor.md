@@ -113,6 +113,10 @@ the step is green and integrated.
   ahead".
 - **Work in a worktree**, per step 3 of [playbook-dev.md](playbook-dev.md).
   Mikado on a branch shared with someone else turns their day into a rebase.
+- **Ask once whether to commit each leaf as it goes green**, under the
+  exception in *Autonomy and limits* of `SKILL.md`: the yes covers this
+  graph's local commits on this branch, never a push. On a no, each leaf stops
+  at its commit proposal.
 - **Report state in one line per interaction:** which node is open, how many
   leaves are left, whether the tree is green. If the work has a control report,
   update it after each leaf committed

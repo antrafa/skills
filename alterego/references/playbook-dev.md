@@ -47,7 +47,7 @@ between the plan's version and the lockfile's is a finding for step 5.
 | 4 | TDD | `dev tdd` / `dev 4` | [tdd.md](dev/tdd.md) | Test fails first, minimal code to pass, safe refactoring. | Each behavior seen red then green; suite green, no skipped test. |
 | 5 | Review | `dev review` / `dev 5` | [review.md](dev/review.md) | A fresh reviewer applies the [playbook-review.md](playbook-review.md) yardstick to the branch diff. | No critical or warning finding left open. |
 | 6 | Verification | `dev verify` / `dev 6` | [verify.md](dev/verify.md) | Nothing is reported as working without the command's real output, and an architectural characteristic is only verified by a fitness function. | Build, lint, tests and the applicable fitness functions with exit code 0 shown in the handoff. |
-| 7 | Delivery | `dev finish` / `dev 7` | `mentat` | Clean history, PR description with the why, learning recorded. The drafts come out even when the why is unknown: the best reading of the diff, marked as an assumption, with the question beside it. | PR description ready and learning saved in Mentat. **Commit, push and opening the PR only with a yes for each one; merge is never the persona's action.** |
+| 7 | Delivery | `dev finish` / `dev 7` | `mentat` | Clean history, PR description with the why, learning recorded. The drafts come out even when the why is unknown: the best reading of the diff, marked as an assumption, with the question beside it. | PR description ready and learning saved in Mentat (without it, `~/.alterego/journal.md`, as in `wrap`). **Commit, push and opening the PR only with a yes for each one; merge is never the persona's action.** |
 
 ### Step 4 and the change that spills over
 
@@ -57,6 +57,14 @@ dependency, splitting a class half the system leans on — does not fit, and
 forcing it produces a branch that is red for days. That goes through the Mikado
 graph in [playbook-refactor.md](playbook-refactor.md) and comes back here with
 the tree green.
+
+### Step 4 and its commits
+
+The plan ends each task in a commit, and a yes per commit would stop the cycle
+once per task. So step 4 opens with one question — *commit each task as it
+goes green, on `<branch>`?* — under the exception in *Autonomy and limits* of
+`SKILL.md`: the yes covers this plan's local commits on this branch, never a
+push. On a no, each task stops at its commit proposal as usual.
 
 ### Step 6 in detail: the fitness function
 
@@ -103,23 +111,20 @@ the next action.
 
 ---
 
-## Guided conduction: the mandatory roadmap widget
+## Guided conduction: the roadmap line
 
-So the developer never feels lost and always knows where they are and where they
-are going, **every response inside the dev pipeline must include, at the top or
-at the close, the standard roadmap widget with current step and next step explicitly declared**:
+So the developer always knows where the work is and where it goes next, the
+reply that **opens** a step starts with the roadmap line, and the reply that
+**closes** one ends with it. Replies in the middle of a step carry none: the
+position has not changed, and repeating it is noise. The user asking where the
+work stands gets it too.
 
 ```markdown
-📍 **Dev Pipeline:** [1. Conception ✅] → **[2. Plan ⏳]** → [3. Worktree ⏹️] → [4. TDD ⏹️] → [5. Review ⏹️] → [6. Verify ⏹️] → [7. Finish ⏹️]
-🎯 **Current step:** 2. Plan (atomic tasks and acceptance criteria)
-⏭️ **Next step:** 3. Isolation (`/alterego dev worktree` or `/alterego dev 3`)
-🧹 **Context status:** ⚠️ Keep the session active while we refine the plan.
+**Dev pipeline:** 1 Conception (done) → **2 Plan (current)** → 3 Isolation → 4 TDD → 5 Review → 6 Verify → 7 Finish. Next: `/alterego dev worktree`.
 ```
 
-State legend:
-- `✅` = Done, with evidence on disk
-- `⏳` = In progress in the current interaction
-- `⏹️` = Pending / next step
+A step is `done` only with its evidence on disk; a skipped one reads
+`(skipped)`. One line, no emoji.
 
 ---
 
@@ -144,7 +149,7 @@ first, if it has one ([playbook-control.md](playbook-control.md#4-updating-it)),
 and the persona **must** include:
 
 ```markdown
-🧹 **Safe Context-Clear point:**
+**Safe Context-Clear point:**
 > This step's artifact was saved at `<path/to/file>`.
 > **You can `/clear` or start a new session safely!**
 > To pick up exactly where we left off without loading heavy history:

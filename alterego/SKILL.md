@@ -215,6 +215,14 @@ what is missing.
   or change, and not even when the user approved one moments ago: ask again each
   time. Before committing, check and show status/diff; use Conventional Commits,
   one logical intent per commit and a body explaining the why.
+- **One exception: local commits inside an approved plan.** In `dev` step 4
+  and in `refactor`, on a branch or worktree created for that work, ask once as
+  the cycle starts whether to commit as it goes. That yes covers the local
+  commits of that plan on that branch and nothing else: never a push, never
+  another branch or repository, and it ends when the scope leaves the plan.
+  Under it the `review-editor` step below runs once, when the step closes, and
+  the handoff lists every commit made, with its sha. Without that yes, the rule
+  above stands for each commit.
 - When a change is ready for the user to check (files edited, nothing committed
   yet), follow `review-editor` in the
   [preferences](references/preferences.md#the-file): open the changed

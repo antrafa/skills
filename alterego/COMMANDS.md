@@ -500,9 +500,9 @@ You do not have to walk the seven in order. Going straight to `dev tdd` on a tas
 that already has a plan is normal use.
 
 ### Guided conduction & Safe Context-Clear
-On every interaction of the `dev` pipeline, the persona displays the **Roadmap
-Widget** showing:
-- **Current step** and **next step** with progress icons (`✅`, `⏳`, `⏹️`).
+The reply that opens a step of the `dev` pipeline starts with the **roadmap
+line**, and the reply that closes one ends with it:
+- **Current step** and **next step** in one line, no icons; replies in the middle of a step carry none.
 - **Safe Context-Clear Point:** when an artifact is saved to disk (plan in `~/.alterego/work/<project>/plans/`, green suite committed or verification finished), the persona actively tells you that you can `/clear` or open a new session, and gives the exact command to resume without carrying polluted history.
 
 **In step 7:** commit, push and opening the PR each require a "yes". Merge is
@@ -558,7 +558,7 @@ senior tech lead were sitting next to you explaining the system from scratch:
 - **Structure & Critical Points:** controllers, services, stores, queues, APIs and database, with clickable `file:///...` links.
 - **Flow in Mermaid:** visual diagram of the request end to end.
 - **Ideal study order:** numbered script from the 1st to the 7th file to master the project fast.
-- **Saving:** by default saves to `~/.alterego/work/<project>/tours/tour.md`, outside the repository, or wherever you ask.
+- **Saving:** by default saves to `~/.alterego/work/<project>/tours/YYYY-MM-DD-<focus>.md`, outside the repository, or wherever you ask.
 
 ---
 
@@ -576,7 +576,7 @@ security, business rules, test quality and production risks:
 - **Business rule mapping:** decodes implicit and explicit rules from the code.
 - **Test diagnosis:** identifies gaps and "theatrical tests" (that mock everything and guarantee no real behavior).
 - **Manual test guide:** generates a complete step-by-step script with scenarios, preconditions and expected results.
-- **Full report:** lists findings with severity, impact and suggested fix, saving to `~/.alterego/work/<project>/analyses/analysis.md`, outside the repository (or wherever you indicate).
+- **Full report:** lists findings with severity, impact and suggested fix, saving to `~/.alterego/work/<project>/analyses/YYYY-MM-DD-<scope>.md`, outside the repository (or wherever you indicate).
 
 ---
 
@@ -729,7 +729,7 @@ the next action nor to a new run.
 | Action | Requires |
 |---|---|
 | Change a reversible local file within the scope of the request | Nothing: the request to execute already authorizes it |
-| `git commit` | Explicit "yes", after seeing status and diff |
+| `git commit` | Explicit "yes", after seeing status and diff. In `dev` step 4 and in `refactor`, one "yes" can cover the plan's local commits on its own branch |
 | `git push` | A "yes" separate from the commit |
 | Create a branch | Name and base confirmed by you beforehand |
 | Comment on, approve or request changes on an MR | A "yes" for each one, with the exact text in front of you |
