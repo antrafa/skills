@@ -231,7 +231,7 @@ Mentat is designed to be a first-class citizen in [Obsidian](https://obsidian.md
 - **Hooks exist for Claude Code only.** Other agents rely on the pointer block and on the skill's own instructions.
 - **Windows support is untested.** The lock and the sync timer are written for it, but have not run on a real Windows machine.
 - **The secret check is pattern-based.** It misses what it has no pattern for, and it can flag what is harmless; it is a safety net, not a guarantee.
-- **No measured recall advantage on a small vault.** On a 40-entry synthetic vault, an agent with the skill and an agent with plain `grep` both answered 27 of 30 questions (one model, one run; see `evals/mentat/recall_bench/` in the repository). What the skill adds there is the bookkeeping — capture, indexes, fading, sync — not better answers; a large-vault run has not been done.
+- **No measured recall advantage yet.** On synthetic vaults of 40 and 500 entries, an agent with the skill and an agent with plain `grep` answered about the same number of 30 questions (27 and 27, then 26 and 28; one small model, one run each, a gap within the noise — see `evals/mentat/recall_bench/` in the repository). In both rounds the agent opened the skill in only 17 of 30 questions. What the skill adds today is the bookkeeping — capture, indexes, fading, sync — not better answers.
 
 ## License
 

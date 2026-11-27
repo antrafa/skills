@@ -60,10 +60,21 @@ def make_plugin(root: Path) -> Path:
     return plug
 
 
+SIZE = 0  # 0 = the original 40-entry vault; set by --size
+_CACHE: Path | None = None  # large vaults are built once (about 30 s) and copied per question
+
+
 def fresh_vault(root: Path, name: str) -> Path:
+    global _CACHE
     vault = root / name / "notes"
     vault.parent.mkdir(parents=True)
-    build(vault)
+    if not SIZE:
+        build(vault)
+    else:
+        if _CACHE is None:
+            _CACHE = root / "vault-cache"
+            build(_CACHE, SIZE)
+        shutil.copytree(_CACHE, vault)
     return vault
 
 
@@ -168,7 +179,10 @@ def main() -> None:
     ap.add_argument("--pilot", action="store_true")
     ap.add_argument("--out", type=Path, default=HERE / "results" / dt.date.today().isoformat())
     ap.add_argument("--jobs", type=int, default=4)
+    ap.add_argument("--size", type=int, default=0, help="vault entries (>40 adds seeded fillers); default 40")
     args = ap.parse_args()
+    global SIZE
+    SIZE = args.size
     raw = args.out / ("raw_pilot" if args.pilot else "raw")
     raw.mkdir(parents=True, exist_ok=True)
     if args.canary:
@@ -183,8 +197,10 @@ def main() -> None:
         "date": dt.datetime.now().isoformat(timespec="seconds"),
         "claude_version": subprocess.run(["claude", "--version"], capture_output=True, text=True).stdout.strip(),
         "model_alias": MODEL,
+        "vault_size": SIZE or 40,
         "skill_sha256": {p: hashlib.sha256((SKILL / p).read_bytes()).hexdigest()[:16] for p in ("SKILL.md", "scripts/vault.py")},
     }
+    fresh_vault(root, "warmup")  # builds the cache before the threads start
     jobs = [(arm, q) for q in questions for arm in ("with_skill", "baseline")]
     try:
         with cf.ThreadPoolExecutor(args.jobs) as pool:
