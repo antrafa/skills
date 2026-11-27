@@ -1,6 +1,7 @@
 ---
 name: mentat
 metadata:
+  version: "1.0.0"
   turbo_safe: false
   requires:
     - python3
