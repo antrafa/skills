@@ -22,6 +22,7 @@ import datetime as dt
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -34,12 +35,16 @@ TODAY = dt.date.today().isoformat()
 RESULTS: list[tuple[str, str, bool, str]] = []
 
 
-def vault_py(vault: Path, *args: str, stdin: str = "") -> str:
-    done = subprocess.run(
+def vault_run(vault: Path, *args: str, stdin: str = "") -> subprocess.CompletedProcess:
+    return subprocess.run(
         [sys.executable, str(VAULT_PY), *args],
         env={**os.environ, "MENTAT_VAULT": str(vault)},
         input=stdin, capture_output=True, text=True,
     )
+
+
+def vault_py(vault: Path, *args: str, stdin: str = "") -> str:
+    done = vault_run(vault, *args, stdin=stdin)
     if done.returncode:
         raise RuntimeError(f"vault.py {' '.join(args)} failed: {done.stderr.strip()}")
     return done.stdout
@@ -421,6 +426,221 @@ def eval_prefix_collision() -> None:
     )
 
 
+# --- robustness: Obsidian rewrites, accents, links, overwrites ---------------
+
+
+def stem_of(vault: Path, suffix: str) -> str:
+    return next(p.stem for p in (vault / "entries").glob(f"*{suffix}.md"))
+
+
+def eval_robust_writing_and_search() -> None:
+    name = "robust-writing-and-search"
+    vault = build("empty")
+
+    vault_py(vault, "write", "--type", "bug", "--slug", "alvo-cors", "--summary", "alvo", stdin="- x\n")
+    target = stem_of(vault, "alvo-cors")
+    vault_py(vault, "write", "--type", "bug", "--slug", "novo", "--summary", "novo",
+             "--related", "alvo-cors", stdin="- y\n")
+    new = stem_of(vault, "novo")
+    check(name, "write --related stores the resolved stem, matching the backlink",
+          f"[[{target}]]" in frontmatter(vault / "entries" / f"{new}.md")["related"]
+          and f"[[{new}]]" in frontmatter(vault / "entries" / f"{target}.md")["related"],
+          frontmatter(vault / "entries" / f"{new}.md")["related"])
+
+    path = vault / "entries" / f"{new}.md"
+    path.write_text(path.read_text().replace(
+        f'related: ["[[{target}]]"]', f'related:\n  - "[[{target}]]"').replace(
+        "tags: [type/bug]", "tags:\n  - type/bug\n  - lang/python"), encoding="utf-8")
+    vault_py(vault, "touch", new)
+    front = frontmatter(path)
+    check(name, "touch on a block-style list keeps tags and related",
+          "lang/python" in front["tags"] and target in front["related"], f"{front['tags']} {front['related']}")
+
+    vault_py(vault, "write", "--type", "decision", "--slug", "decisão-de-memória", "--summary", "Decisão sobre memória",
+             stdin="- z\n")
+    check(name, "an accented slug is folded, not mangled",
+          any((vault / "entries").glob("*-decisao-de-memoria.md")), str(list((vault / "entries").glob("*"))))
+    hits = lambda *t: [h["slug"] for h in json.loads(vault_py(vault, "search", *t, "--json"))]
+    check(name, "an unaccented term finds an accented entry", any("decisao" in h for h in hits("decisao")), str(hits("decisao")))
+    check(name, "an accented term finds it too", any("decisao" in h for h in hits("memória")), str(hits("memória")))
+    check(name, "a short term does not match inside a word", hits("ci") == [], str(hits("ci")))
+    check(name, "a short term still matches a whole word", len(hits("alvo")) >= 1, str(hits("alvo")))
+
+    done = vault_run(vault, "write", "--type", "note", "--slug", "tag-probe", "--summary", "p", "--tags", "zzcat/x", stdin="- a\n")
+    check(name, "a tag in an unknown category prints a note on stderr, path stays on line 1",
+          "zzcat" in done.stderr and done.stdout.splitlines()[0].endswith("tag-probe.md"), done.stderr + done.stdout)
+    again = vault_run(vault, "write", "--type", "note", "--slug", "tag-probe-2", "--summary", "p", "--tags", "zzcat/y, lang/go", stdin="- a\n")
+    check(name, "no note once the category is in use or in the core vocabulary", again.stderr == "", again.stderr)
+
+    vault_py(vault, "write", "--type", "bug", "--slug", "forced", "--summary", "first", stdin="- a\n")
+    vault_py(vault, "write", "--type", "bug", "--slug", "forced", "--summary", "second", "--force", stdin="- b\n")
+    forced = stem_of(vault, "forced")
+    counts = {f: (vault / f).read_text().count(f"[[{forced}]]") for f in ("maps/bugs.md", "index.md", f"daily/{TODAY}.md")}
+    check(name, "write --force leaves one bullet per index, not two", set(counts.values()) == {1}, str(counts))
+
+
+# --- archive, forget, relink, supersede --------------------------------------
+
+
+def eval_lifecycle_commands() -> None:
+    name = "lifecycle-commands"
+    vault = build("empty")
+    for slug in ("keep", "old", "new", "doomed"):
+        vault_py(vault, "write", "--type", "decision", "--slug", slug, "--summary", f"{slug} summary", stdin=f"- {slug}\n")
+    keep, old, new, doomed = (stem_of(vault, s) for s in ("keep", "old", "new", "doomed"))
+    entry = lambda stem: vault / "entries" / f"{stem}.md"
+    indexed = lambda stem: sum((vault / f).read_text().count(f"[[{stem}]]") for f in ("maps/decisions.md", "index.md", f"daily/{TODAY}.md"))
+
+    out = vault_py(vault, "archive", keep)
+    check(name, "archive moves the file and prints the new path",
+          (vault / "archive" / f"{keep}.md").exists() and not entry(keep).exists() and out.strip().endswith(f"archive/{keep}.md"), out)
+    check(name, "archive removes the index lines", indexed(keep) == 0, str(indexed(keep)))
+
+    vault_py(vault, "relate", "--slug", keep.replace("keep", "new"), "--related", doomed)
+    entry(old).write_text(entry(old).read_text() + f"\nSee [[{doomed}]].\n", encoding="utf-8")
+    dry = vault_py(vault, "forget", doomed)
+    check(name, "forget without --yes changes nothing and reports",
+          entry(doomed).exists() and indexed(doomed) == 3 and new in dry and old in dry, dry)
+    done = vault_py(vault, "forget", doomed, "--yes")
+    check(name, "forget --yes deletes the file and its index lines", not entry(doomed).exists() and indexed(doomed) == 0, done)
+    check(name, "forget removes the slug from other entries' related", doomed not in frontmatter(entry(new))["related"], frontmatter(entry(new))["related"])
+    check(name, "forget lists body links and leaves them alone", old in done and doomed in entry(old).read_text(), done)
+
+    entry(old).write_text(entry(old).read_text() + f"\nAlso [[{new}|the new one]].\n", encoding="utf-8")
+    vault_py(vault, "relate", "--slug", new, "--related", old)
+    third = vault / "entries" / f"{TODAY}-third.md"
+    vault_py(vault, "write", "--type", "decision", "--slug", "third", "--summary", "t", "--related", old, stdin=f"See [[{old}#h]] and [[{old}]].\n")
+    out = vault_py(vault, "relink", "--from", old, "--to", new)
+    third_text = third.read_text()
+    check(name, "relink repoints body links, keeping alias and heading",
+          f"[[{new}#h]]" in third_text and f"[[{old}" not in third_text, out)
+    check(name, "relink repoints related, without self-links or duplicates",
+          frontmatter(third)["related"].count(new) == 1 and old not in frontmatter(third)["related"]
+          and new not in frontmatter(entry(new))["related"], f"{frontmatter(third)['related']} / {frontmatter(entry(new))['related']}")
+    check(name, "relink drops the source's index lines, keeps the target's, keeps the file",
+          indexed(old) == 0 and indexed(new) == 3 and entry(old).exists(), out)
+
+    changed = vault_py(vault, "supersede", "--slug", old, "--by", new)
+    check(name, "supersede sets the status and links both ways",
+          frontmatter(entry(old))["status"] == "superseded" and new in frontmatter(entry(old))["related"]
+          and old in frontmatter(entry(new))["related"], changed)
+    check(name, "supersede again reports nothing to change", "nothing to change" in vault_py(vault, "supersede", "--slug", old, "--by", new))
+
+
+# --- sync status and lock ------------------------------------------------------
+
+
+def eval_sync_status_and_lock() -> None:
+    import fcntl
+    import tempfile
+    import time
+
+    name = "sync-status-and-lock"
+    root = Path(tempfile.mkdtemp(prefix="mentat-status-"))
+    sh = lambda *a, cwd=root: subprocess.run(a, cwd=cwd, capture_output=True, text=True, check=True)
+
+    plain = build("empty")
+    out = vault_py(plain, "stats")
+    check(name, "a vault without git reports sync off and still produces stats", "sync" in out and "off (" in out, out)
+
+    sh("git", "init", "-q", "--bare", "-b", "main", "remote.git")
+    vault = build("cors")
+    sh("git", "init", "-q", "-b", "main", cwd=vault)
+    sh("git", "remote", "add", "origin", str(root / "remote.git"), cwd=vault)
+    for key, value in (("user.email", "t@t"), ("user.name", "t")):
+        sh("git", "config", key, value, cwd=vault)
+    status = vault / ".git" / "mentat-sync-status"
+    vault_py(vault, "sync")
+    check(name, "an off sync is recorded", status.read_text().split()[1] == "off", status.read_text())
+    sh("git", "add", "-A", cwd=vault)
+    sh("git", "commit", "-q", "-m", "seed", cwd=vault)
+    sh("git", "push", "-q", "-u", "origin", "main", cwd=vault)
+    vault_py(vault, "sync")
+    line = status.read_text().strip()
+    check(name, "a good sync leaves one line: timestamp, ok, message", len(status.read_text().splitlines()) == 1
+          and re.match(r"\d{4}-\d\d-\d\dT[\d:]+ ok ", line) is not None, line)
+    row = next(l for l in vault_py(vault, "stats").splitlines() if l.startswith("sync"))
+    check(name, "stats shows the last outcome", "ok" in row and "⚠️" not in row, row)
+
+    vault_py(vault, "write", "--type", "note", "--slug", "unpushed", "--summary", "u", stdin="- a\n")
+    sh("git", "add", "-A", cwd=vault)
+    sh("git", "commit", "-q", "-m", "local only", cwd=vault)
+    ahead = json.loads(vault_py(vault, "stats", "--json"))["sync"]["ahead"]
+    check(name, "stats counts commits ahead of upstream without a fetch", ahead == 1, str(ahead))
+
+    sh("git", "remote", "set-url", "origin", str(root / "missing.git"), cwd=vault)
+    failed = vault_run(vault, "sync")
+    out = vault_py(vault, "stats")
+    check(name, "a failed sync exits non-zero and is recorded as error",
+          failed.returncode != 0 and status.read_text().split()[1] == "error", status.read_text() + failed.stderr)
+    check(name, "stats flags a failed sync", any(l.startswith("sync ⚠️") for l in out.splitlines()) and "Last sync error" in out, out)
+
+    (vault / ".git" / "MERGE_HEAD").write_text("0" * 40 + "\n")
+    stopped = vault_run(vault, "sync")
+    check(name, "a pending merge is recorded as stopped and shown by stats",
+          status.read_text().split()[1] == "stopped" and "merge to resolve" in vault_py(vault, "stats"), status.read_text())
+    (vault / ".git" / "MERGE_HEAD").unlink()
+
+    with open(vault / ".git" / "mentat-lock", "w") as held:
+        fcntl.flock(held, fcntl.LOCK_EX)
+        blocked = subprocess.Popen([sys.executable, str(VAULT_PY), "stats"], env={**os.environ, "MENTAT_VAULT": str(vault)},
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        time.sleep(1.0)
+        waiting = blocked.poll() is None
+        hook = vault_run(vault, "check-staged")
+        fcntl.flock(held, fcntl.LOCK_UN)
+    blocked.wait(timeout=10)
+    check(name, "a command waits while the lock is held", waiting, "stats finished with the lock held")
+    check(name, "check-staged does not take the lock", hook.returncode == 0, hook.stderr)
+    check(name, "the waiting command finishes once the lock is released", blocked.returncode == 0, str(blocked.returncode))
+
+
+# --- setup: skill locations -----------------------------------------------------
+
+
+def eval_setup_skill_locations() -> None:
+    import tempfile
+
+    name = "setup-skill-locations"
+    home = Path(tempfile.mkdtemp(prefix="mentat-home-"))
+    (home / ".agents").mkdir()
+    (home / ".claude").mkdir()
+
+    def plan() -> str:
+        done = subprocess.run(
+            [sys.executable, str(SKILL_DIR / "scripts/setup.py"), "--dry-run", "--no-timer", "--agents", "none"],
+            env={**os.environ, "HOME": str(home), "MENTAT_VAULT": str(home / ".mentat")}, capture_output=True, text=True,
+        )
+        return done.stdout + done.stderr
+
+    out = plan()
+    check(name, "~/.agents/skills gets a link step when ~/.agents exists",
+          f"link the skill at {home}/.agents/skills/mentat" in out, out)
+
+    (home / ".agents/skills/mentat").mkdir(parents=True)
+    out = plan()
+    check(name, "a copy that fell behind is reported, not replaced",
+          "different version" in out and "link the skill at " + str(home / ".agents/skills/mentat") not in out, out)
+
+    (home / ".agents/skills/mentat").rmdir()
+    shutil.copytree(SKILL_DIR, home / ".agents/skills/mentat", ignore=shutil.ignore_patterns("__pycache__"))
+    out = plan()
+    check(name, "an identical copy (an `npx skills add` install) is left in peace",
+          ".agents/skills/mentat" not in out, out)
+
+    shutil.rmtree(home / ".agents/skills/mentat")
+    (home / ".agents/skills/mentat").symlink_to(home / ".claude", target_is_directory=True)
+    out = plan()
+    check(name, "a link to something else is reported", "different version" in out, out)
+
+    (home / ".agents/skills/mentat").unlink()
+    (home / ".agents/skills/mentat").symlink_to(SKILL_DIR, target_is_directory=True)
+    out = plan()
+    check(name, "a correct link produces neither step nor note",
+          "different version" not in out and ".agents/skills/mentat" not in out, out)
+
+
+
 # --- runner ------------------------------------------------------------------
 
 
@@ -668,6 +888,160 @@ def eval_setup_opt_in() -> None:
           "segredo" in (home / ".mentat/maps/bugs.md").read_text(), (home / ".mentat/maps/bugs.md").read_text())
 
 
+# --- secret check -------------------------------------------------------------
+
+# Built by concatenation so this file does not trip a secret scanner itself.
+TOKEN = "ghp_" + "a1b2c3d4e5f6a1b2c3d4e5f6a1b2"
+
+
+def eval_secret_check() -> None:
+    name = "secret-check"
+    vault = build("empty")
+    clean = vault_run(vault, "secrets")
+    check(name, "a clean vault reports no possible secrets", clean.stdout.strip() == "no possible secrets", clean.stdout)
+
+    refused = vault_run(vault, "write", "--type", "bug", "--slug", "leaky", "--summary", "s",
+                        stdin=f"## Error\n\nAuth failed with {TOKEN}\n")
+    check(name, "write exits 3 on a possible secret", refused.returncode == 3, str(refused.returncode))
+    check(name, "write leaves no entry and no index line",
+          not list((vault / "entries").glob("*.md")) and "leaky" not in (vault / "maps" / "bugs.md").read_text(),
+          str(list((vault / "entries").glob("*"))))
+    check(name, "stderr names the kind, the line and the masked value, never the value",
+          "secret check: github token at line" in refused.stderr and "ghp_" in refused.stderr
+          and TOKEN not in refused.stderr + refused.stdout, refused.stderr)
+    check(name, "stderr tells the caller to ask and re-run with --allow-secret",
+          "--allow-secret" in refused.stderr.splitlines()[-1], refused.stderr)
+
+    allowed = vault_run(vault, "write", "--type", "bug", "--slug", "leaky", "--summary", "s", "--allow-secret",
+                        stdin=f"Auth failed with {TOKEN}\n")
+    entry = next((vault / "entries").glob("*leaky.md"), None)
+    check(name, "--allow-secret writes the entry with secret_ok: true",
+          allowed.returncode == 0 and entry is not None and frontmatter(entry).get("secret_ok") == "true",
+          allowed.stderr)
+    check(name, "an entry marked secret_ok is not reported", vault_run(vault, "secrets").stdout.strip() == "no possible secrets")
+
+    vault_py(vault, "write", "--type", "note", "--slug", "edited-later", "--summary", "clean at first", stdin="- fine\n")
+    edited = next((vault / "entries").glob("*edited-later.md"))
+    edited.write_text(edited.read_text() + f"\npassword: hunter2hunter2 and {TOKEN}\n", encoding="utf-8")
+    (vault / "core-memory.md").write_text("# Core\n\n- api_key = abcd1234efgh5678\n", encoding="utf-8")
+    report = vault_py(vault, "secrets")
+    listed = json.loads(vault_py(vault, "secrets", "--json"))
+    check(name, "secrets finds a body edited by hand, with line numbers",
+          f"entries/{edited.name}: " in report and "at line" in report, report)
+    check(name, "secrets also reports a root file", any(row["file"] == "core-memory.md" for row in listed), report)
+    check(name, "secrets never prints a value", "hunter2hunter2" not in report and TOKEN not in report, report)
+
+    stats = vault_py(vault, "stats")
+    data = json.loads(vault_py(vault, "stats", "--json"))
+    check(name, "stats shows a possible secrets row counting entries only",
+          re.search(r"possible secrets ⚠️\s+1$", stats, re.M) is not None and data["possible_secrets"] == [edited.stem], stats)
+    check(name, "possible secrets raise the audit suggestion", data["suggest_audit"], str(data["suggest_audit"]))
+    before = edited.read_text()
+    audited = vault_py(vault, "audit", "--fix")
+    check(name, "audit lists the check and --fix leaves it to a person",
+          re.search(r"possible secrets in entries\s+1", audited) is not None and edited.read_text() == before
+          and "possible secrets in entries" in audited.splitlines()[-1], audited)
+
+
+def secret_sync_case(name: str, with_topics: bool) -> None:
+    """An entry with a possible secret never reaches the remote, with or without sync-topics."""
+    import tempfile
+
+    label = "with sync-topics" if with_topics else "without sync-topics"
+    root = Path(tempfile.mkdtemp(prefix="mentat-secret-sync-"))
+    sh = lambda *a, cwd=root: subprocess.run(a, cwd=cwd, capture_output=True, text=True, check=True)
+    sh("git", "init", "-q", "--bare", "-b", "main", "remote.git")
+    first = build("empty")
+    sh("git", "init", "-q", "-b", "main", cwd=first)
+    sh("git", "remote", "add", "origin", str(root / "remote.git"), cwd=first)
+    for key, value in (("user.email", "t@t"), ("user.name", "t")):
+        sh("git", "config", key, value, cwd=first)
+    if with_topics:
+        (first / "sync-topics").write_text("estudos\n", encoding="utf-8")
+    sh("git", "commit", "-q", "--allow-empty", "-m", "seed", cwd=first)
+    sh("git", "push", "-q", "-u", "origin", "main", cwd=first)
+
+    for slug, summary in (("fine-note", "shared fine"), ("leaky-note", "summary of the leaky one")):
+        vault_py(first, "write", "--type", "learning", "--slug", slug, "--summary", summary,
+                 "--project", "estudos", stdin="- ok\n")
+    fine, leaky = stem_of(first, "fine-note"), stem_of(first, "leaky-note")
+    leak_path = first / "entries" / f"{leaky}.md"
+    leak_path.write_text(leak_path.read_text() + f"\ntoken: {TOKEN}\n", encoding="utf-8")
+    vault_py(first, "relate", "--slug", fine, "--related", leaky)
+
+    out = vault_py(first, "sync")
+    tree = sh("git", "ls-tree", "-r", "--name-only", "origin/main", cwd=first).stdout
+    grep = lambda *terms: subprocess.run(
+        ["git", "grep", "-l", *(a for t in terms for a in ("-e", t)), "origin/main", "--", "."],
+        cwd=first, capture_output=True, text=True).stdout
+    check(name, f"{label}: sync says it kept the entry local", f"kept local, possible secret: {leaky}" in out, out)
+    check(name, f"{label}: the clean entry still reaches the remote", f"entries/{fine}.md" in tree, tree)
+    check(name, f"{label}: the entry with the secret is not on the remote", leaky not in tree, tree)
+    check(name, f"{label}: neither token, slug nor summary reach the remote",
+          not grep(TOKEN, leaky, "summary of the leaky one").strip(), grep(TOKEN, leaky))
+    kept = "".join((first / f).read_text() for f in ("maps/learnings.md", "index.md"))
+    check(name, f"{label}: this machine keeps the full text and its index bullets",
+          TOKEN in leak_path.read_text() and kept.count(leaky) == 2, kept)
+
+    sh("git", "add", "-f", f"entries/{leaky}.md", cwd=first)
+    manual = subprocess.run(["git", "commit", "-q", "-m", "by hand"], cwd=first, capture_output=True, text=True)
+    sh("git", "reset", "-q", cwd=first)
+    check(name, f"{label}: a commit by hand carrying it is refused",
+          manual.returncode != 0 and "refusing to commit" in manual.stderr, manual.stderr.strip())
+
+    leak_path.write_text(leak_path.read_text().replace("\n---\n", "\nsecret_ok: true\n---\n", 1), encoding="utf-8")
+    out = vault_py(first, "sync")
+    tree = sh("git", "ls-tree", "-r", "--name-only", "origin/main", cwd=first).stdout
+    check(name, f"{label}: with secret_ok: true the same entry syncs",
+          f"entries/{leaky}.md" in tree and "kept local" not in out, tree + out)
+
+
+def eval_secret_sync() -> None:
+    name = "secret-sync"
+    secret_sync_case(name, with_topics=False)
+    secret_sync_case(name, with_topics=True)
+
+
+# --- vault format and migrate -------------------------------------------------
+
+
+def eval_format_and_migrate() -> None:
+    import tempfile
+
+    name = "format-and-migrate"
+    version = vault_run(build("empty"), "--version").stdout.strip()
+    check(name, "--version prints the skill and format versions", re.fullmatch(r"mentat skill \d+\.\d+\.\d+, vault format \d+", version) is not None, version)
+
+    fresh = Path(tempfile.mkdtemp(prefix="mentat-format-")) / "vault"
+    subprocess.run(["bash", str(SKILL_DIR / "scripts" / "init-vault.sh")], env={**os.environ, "MENTAT_VAULT": str(fresh)},
+                   check=True, capture_output=True)
+    check(name, "init-vault.sh stamps the format", (fresh / ".mentat-format").read_text().strip() == "1",
+          str(list(fresh.glob(".*"))))
+
+    vault = build("empty")
+    (vault / ".mentat-format").unlink()
+    check(name, "a vault without the file is format 1 and still works",
+          json.loads(vault_py(vault, "stats", "--json"))["format"] == 1)
+    dry = vault_py(vault, "migrate", "--dry-run")
+    check(name, "migrate --dry-run stamps nothing", not (vault / ".mentat-format").exists(), dry)
+    done = vault_py(vault, "migrate")
+    check(name, "migrate stamps a vault without the file",
+          (vault / ".mentat-format").read_text().strip() == "1" and done.strip() == "vault is at format 1, nothing to migrate", done)
+
+    (vault / ".mentat-format").write_text("99\n", encoding="utf-8")
+    blocked = vault_run(vault, "write", "--type", "note", "--slug", "new", "--summary", "s", stdin="- x\n")
+    check(name, "a newer format blocks write with a clear message",
+          blocked.returncode != 0 and "format 99" in blocked.stderr and "update the skill" in blocked.stderr
+          and not list((vault / "entries").glob("*.md")), blocked.stderr)
+    check(name, "a newer format also blocks audit --fix, sync, migrate and touch",
+          all(vault_run(vault, *cmd).returncode != 0 and "format 99" in vault_run(vault, *cmd).stderr
+              for cmd in (("audit", "--fix"), ("sync",), ("migrate",), ("touch", "x"))), "")
+    reads = [vault_run(vault, *cmd) for cmd in (("search", "anything"), ("stats",), ("tags",), ("topics",),
+                                                 ("secrets",), ("audit",), ("migrate", "--dry-run"))]
+    check(name, "read-only commands still work on a newer format", all(r.returncode == 0 for r in reads),
+          str([r.stderr for r in reads if r.returncode]))
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("-v", "--verbose", action="store_true", help="show evidence for passes too")
@@ -678,7 +1052,9 @@ def main() -> None:
         eval_remember_a_bug, eval_groom, eval_groom_cadence,
         eval_amend_preserves_identity, eval_stats, eval_orphan_prefix,
         eval_archive_round_trip, eval_prefix_collision, eval_sync_two_machines, eval_sync_topics,
-        eval_setup_opt_in,
+        eval_setup_opt_in, eval_robust_writing_and_search, eval_lifecycle_commands,
+        eval_sync_status_and_lock, eval_setup_skill_locations,
+        eval_secret_check, eval_secret_sync, eval_format_and_migrate,
     ):
         try:
             runner()

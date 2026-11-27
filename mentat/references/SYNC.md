@@ -29,19 +29,35 @@ Make this machine's agents share one memory.
    one on their behalf. No → carry on. Mentat works fully on one machine.
    Yes → also ask which topics may leave this machine, and run
    [Choosing what syncs](#choosing-what-syncs) before the first sync.
-4. **Run** on an explicit yes: `scripts/setup.py --agents <answer>`, with `--remote <url>` if they
-   gave one and `--no-timer` if they want to sync only on request. Re-running is
-   safe: a second run only fixes what drifted.
-5. **Absorb.** If the closing inventory lists native memory files, offer
+4. **Ask about the hooks, separately.** Only when Claude Code is among the chosen
+   agents; no other agent has hooks today. Two hooks go into
+   `~/.claude/settings.json`: a guard that refuses creating files by hand in the
+   vault's `entries/` or `archive/` and any direct write to `maps/`, `daily/` or
+   `index.md` (editing an existing entry's body, as [Amend](../SKILL.md#amend)
+   does, stays allowed), and a reminder that, at most once per session and only
+   after real work with nothing saved, has the agent check whether something is
+   worth remembering and propose it before saving. It is its own yes, apart from
+   the memory question: they change how the agent behaves in every session. Yes →
+   add `--hooks`; no or silence → leave it out, and nothing is installed.
+5. **Run** on an explicit yes: `scripts/setup.py --agents <answer>`, with `--remote <url>` if they
+   gave one, `--hooks` if they accepted the hooks and `--no-timer` if they want to
+   sync only on request. Re-running is safe: a second run only fixes what drifted.
+6. **Absorb.** If the closing inventory lists native memory files, offer
    [Absorb](#absorb). It lists only the chosen agents.
 
 What setup does, so you can explain it: clone or create the vault, install the
 merge rules, add a short pointer block (between `<!-- mentat:start -->` and
 `<!-- mentat:end -->`) to each chosen agent's global instructions, link the
-skill where it is missing or its link is broken, and schedule `vault.py sync`
-every 30 minutes when there is a remote.
+skill where it is missing or its link is broken (also into `~/.agents/skills`),
+and schedule `vault.py sync`
+every 30 minutes when there is a remote — through systemd on Linux, launchd on
+macOS and Task Scheduler (`MentatSync`) on Windows, which has not been tested on
+a real Windows machine. When a skill location holds a copy
+or another checkout of the skill that differs from this one, the plan says so
+and leaves it alone: a copy is a normal install, and updating it is the
+person's call.
 
-Completion: the memory question answered, the plan shown and approved, setup ran and printed its steps,
+Completion: the memory question and the hooks question answered, the plan shown and approved, setup ran and printed its steps,
 and the native memory inventory was either absorbed or explicitly left for later.
 
 ## Absorb
@@ -80,13 +96,14 @@ Stop using Mentat as the main memory, for every agent or only some.
 1. **Plan.** `scripts/setup.py --uninstall --dry-run`, adding `--agents <keys>`
    to undo only those agents. Show it.
 2. **Run** on a yes, without `--dry-run`. It removes the pointer blocks, restores
-   every `MEMORY.md.pre-mentat`, and removes the sync timer only when no
-   `--agents` was given.
+   every `MEMORY.md.pre-mentat`, removes the two hooks from
+   `~/.claude/settings.json` and removes the sync timer only when no `--agents`
+   was given.
 
 The vault, its repository and the skill links stay. Deleting memory is
 [Forget](OPERATIONS.md#forget), and only on request.
 
-Completion: blocks removed and backups restored as planned, the person told the
+Completion: blocks and hooks removed and backups restored as planned, the person told the
 vault is intact.
 
 ## Sync
@@ -106,6 +123,13 @@ single touch on the same day), git never calls the rule and that use counts
 once. What stops: a body, `profile.md` or `core-memory.md` edited
 differently on two machines, or an entry archived on one and changed on the
 other.
+
+Every sync records its outcome, and `vault.py stats` shows it in its `sync` row.
+That is how a failing timer gets noticed: it has no terminal to print to. While a
+sync runs, other `vault.py` commands wait on a lock instead of colliding with
+it. The wait is bounded: after 30 seconds a command goes ahead and prints a
+`note:`, so a sync stuck on the network cannot freeze recall. On Windows the lock
+works through `msvcrt`, which has not been tested on a real Windows machine.
 
 Completion: `sync ok`, a `sync off` reason relayed, or a stop handled below.
 
@@ -151,6 +175,13 @@ made by hand, or by an editor plugin, cannot leak one. `profile.md` and
 `!core-memory.md` keeps that whole file on this machine, and each machine then
 has its own copy. Before turning the filter on, check both files for names
 that must not leave.
+
+One rule holds with or without `sync-topics`: an entry with a possible secret and
+no `secret_ok: true` is never pushed. It stays on this machine like a local
+entry, and sync prints `kept local, possible secret: <slug>`. Redact it or mark
+it `secret_ok: true` ([Secrets](OPERATIONS.md#secrets)) and the next sync
+carries it. `profile.md` and `core-memory*.md` are only reported by
+`vault.py secrets`; sync does not block them.
 
 Each sync applies the stricter of this machine's file and the remote's.
 Withdrawing a topic takes effect on the next sync everywhere. Allowing a new

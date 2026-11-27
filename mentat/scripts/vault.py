@@ -9,13 +9,16 @@ Every tunable number lives here and nowhere else — SKILL.md and OPERATIONS.md
 reference this file instead of restating values, so they cannot drift apart.
 
 Subcommands: write | search | touch | relate | reindex | groom | restore
+             | archive | forget | relink | supersede
              | stats | tags | audit | sync | topics | merge-entry | check-staged
+             | secrets | migrate
 Run `python3 vault.py --selfcheck` to verify the decay model and index editing.
 """
 
 from __future__ import annotations
 
 import argparse
+import contextlib
 import datetime as dt
 import fnmatch
 import math
@@ -25,6 +28,8 @@ import re
 import shutil
 import subprocess
 import sys
+import time
+import unicodedata
 from pathlib import Path
 
 # --- Tunables (single source of truth) ---------------------------------------
@@ -45,6 +50,13 @@ INDEX_RECENT_MAX = 10
 
 RESOLVED_BY_DEFAULT = {"bug", "feature", "episodic"}
 
+SKILL_VERSION = "1.0.0"  # must equal metadata.version in SKILL.md; --selfcheck holds them together
+FORMAT_VERSION = 1  # bump when the entry or vault layout changes, and register a migration
+FORMAT_FILE = ".mentat-format"
+# N -> function that upgrades a vault from format N-1 to N. Empty: format 1 is the first.
+MIGRATIONS: dict[int, callable] = {}
+SECRET_EXIT = 3  # `write` refused: possible secret, the caller must ask the person
+
 VAULT = Path(os.environ.get("MENTAT_VAULT", Path.home() / ".mentat"))
 
 # --- Frontmatter -------------------------------------------------------------
@@ -52,6 +64,8 @@ VAULT = Path(os.environ.get("MENTAT_VAULT", Path.home() / ".mentat"))
 _FM_RE = re.compile(r"\A---\r?\n(.*?)\r?\n---\r?\n?", re.DOTALL)
 _WIKILINK_RE = re.compile(r"\[\[([^\]|#]+)")
 _DATED_SLUG_RE = re.compile(r"^\d{4}-\d{2}-\d{2}-")
+# Obsidian's properties panel rewrites `tags: [a, b]` as indented `- a` lines.
+_BLOCK_ITEM_RE = re.compile(r"^\s+-\s+(.*\S)\s*$")
 # An index bullet: `- [[slug]] — summary` with the daily note's optional `(type)`.
 _LABEL_RE = re.compile(r"^(\s*- .*?\]\]\s+—\s+)(.*?)(\s+\([a-z]+\))?$")
 
@@ -71,11 +85,19 @@ def split_front(text: str) -> tuple[dict[str, str] | None, str]:
     if not match:
         return None, text
     front: dict[str, str] = {}
+    open_key, items = None, []  # a key with an empty value may own `  - item` lines
     for line in match.group(1).splitlines():
+        item = _BLOCK_ITEM_RE.match(line)
+        if item and open_key:
+            items.append(item.group(1))
+            front[open_key] = "[" + ", ".join(items) + "]"
+            continue
         if not line.strip() or ":" not in line:
             continue
         key, _, value = line.partition(":")
-        front[key.strip()] = value.strip()
+        key, value = key.strip(), value.strip()
+        front[key] = value
+        open_key, items = (None if value else key), []
     return front, text[match.end():]
 
 
@@ -88,6 +110,12 @@ def render_entry(front: dict[str, str], body: str) -> str:
         f"{key}: {value}" if value else f"{key}:" for key, value in front.items()
     )
     return f"---\n{rendered}\n---\n{body}"
+
+
+def fold(text: str) -> str:
+    """Lowercase without accents, so `decisao` and `decisão` are the same word."""
+    decomposed = unicodedata.normalize("NFKD", text)
+    return "".join(c for c in decomposed if not unicodedata.combining(c)).lower()
 
 
 def read_int(front: dict[str, str], key: str, default: int = 0) -> int:
@@ -208,6 +236,26 @@ def drop_lines_mentioning(path: Path, slug: str) -> int:
     return removed
 
 
+def all_index_files() -> list[Path]:
+    """Every file that lists entries as bullets: index, maps and daily notes."""
+    files = [VAULT / "index.md"]
+    for folder in ("maps", "daily"):
+        files += sorted((VAULT / folder).glob("*.md"))
+    return [f for f in files if f.exists()]
+
+
+def count_index_lines(slug: str) -> int:
+    return sum(
+        1 for path in all_index_files() for line in _read_lines(path)
+        if line.strip().startswith("- ") and links_to(line, slug)
+    )
+
+
+def deindex(slug: str) -> int:
+    """Take an entry out of the MOC, the daily notes and the index."""
+    return sum(drop_lines_mentioning(path, slug) for path in all_index_files())
+
+
 def relabel_lines_linking(path: Path, slug: str, summary: str) -> int:
     """Rewrite the one-line summary on every bullet linking to `slug`.
 
@@ -285,6 +333,38 @@ def resolve_entry(query: str) -> Path:
     sys.exit("error: ambiguous, matches:\n  " + "\n  ".join(p.stem for p in hits))
 
 
+def resolve_anywhere(query: str) -> Path:
+    """Like resolve_entry, but also looks in archive/ — an exact slug wins over substrings."""
+    hits = list(dict.fromkeys(match_entries(query) + match_entries(query, archive_dir())))
+    hits = [p for p in hits if p.stem == Path(query).stem] or hits
+    if len(hits) == 1:
+        return hits[0]
+    if not hits:
+        sys.exit(f"error: no entry matching {query!r}")
+    sys.exit("error: ambiguous, matches:\n  " + "\n  ".join(p.stem for p in hits))
+
+
+def link_targets(text: str) -> list[str]:
+    return [t.strip() for t in _WIKILINK_RE.findall(text)]
+
+
+def resolve_stems(raw: str, own: str) -> list[str]:
+    """Turn comma-separated slugs into real entry stems; an unresolved one stays as given.
+
+    `alvo-cors` without its date prefix must land as the same link the backlink
+    is written against, or the two sides point at different names.
+    """
+    stems: list[str] = []
+    for item in (t.strip() for t in raw.split(",")):
+        if not item:
+            continue
+        hits = match_entries(item)
+        stem = hits[0].stem if len(hits) == 1 else item
+        if stem != own and stem not in stems:
+            stems.append(stem)
+    return stems
+
+
 def entry_summary(front: dict[str, str], body: str, stem: str) -> str:
     """The entry's one-line summary, falling back for entries written by hand."""
     return read_str(front, "summary") or next(
@@ -294,6 +374,141 @@ def entry_summary(front: dict[str, str], body: str, stem: str) -> str:
 
 def render_related(targets: list[str]) -> str:
     return "[" + ", ".join(f'"[[{t.strip().strip("[]")}]]"' for t in targets) + "]"
+
+
+# --- secret check ------------------------------------------------------------
+
+# Few patterns, each precise: a false alarm costs one question to the person, a
+# secret pushed to a remote cannot be taken back.
+_SECRET_PATTERNS = [
+    ("private key", re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----")),
+    ("aws access key", re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b")),
+    ("github token", re.compile(r"\b(?:gh[pos]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})")),
+    ("gitlab token", re.compile(r"\bglpat-[A-Za-z0-9_-]{20,}")),
+    ("slack token", re.compile(r"\bxox[baprs]-[A-Za-z0-9-]{10,}")),
+    ("api key", re.compile(r"\bsk-[A-Za-z0-9_-]{20,}")),
+    ("jwt", re.compile(r"\beyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}")),
+]
+_SECRET_ASSIGNMENT = re.compile(
+    r"(?i)(?<![a-z])(?:password|passwd|senha|secret|token|api[_-]?key|apikey)[\"']?\s*[:=]\s*[\"']?(\S{8,})"
+)
+_PLACEHOLDER_RE = re.compile(r"(?i)^[<{$]|xxx|\*\*\*|changeme|example")
+_ROOT_SECRET_FILES = ("profile.md", "core-memory*.md")
+
+
+def mask_secret(value: str) -> str:
+    """Enough to recognise the secret, never enough to use it."""
+    return f"{value[:4]}… ({len(value)} chars)"
+
+
+def find_secrets(text: str) -> list[tuple[str, int, str]]:
+    """(kind, line number, masked value) for each line that looks like a secret."""
+    hits = []
+    for number, line in enumerate(text.splitlines(), 1):
+        for kind, pattern in _SECRET_PATTERNS:
+            found = pattern.search(line)
+            if found:
+                hits.append((kind, number, mask_secret(found.group(0))))
+                break
+        else:
+            found = _SECRET_ASSIGNMENT.search(line)
+            value = found.group(1).rstrip("\"',;") if found else ""
+            if found and not _PLACEHOLDER_RE.search(value):
+                hits.append(("assigned secret", number, mask_secret(value)))
+    return hits
+
+
+def unreviewed_secrets(text: str) -> list[tuple[str, int, str]]:
+    """Secrets in an entry's text, unless the person already said they are fine."""
+    front, _ = split_front(text)
+    if front is not None and read_str(front, "secret_ok") == "true":
+        return []
+    return find_secrets(text)
+
+
+def secret_slugs() -> set[str]:
+    return {
+        path.stem
+        for directory in (entries_dir(), archive_dir()) if directory.exists()
+        for path in directory.glob("*.md")
+        if unreviewed_secrets(path.read_text(encoding="utf-8"))
+    }
+
+
+def refuse_secrets(hits: list[tuple[str, int, str]]) -> None:
+    for kind, number, masked in hits:
+        print(f"secret check: {kind} at line {number}: {masked}", file=sys.stderr)
+    print("nothing was written. Ask the person whether this is a real secret; if it is fine to keep, "
+          "re-run with --allow-secret.", file=sys.stderr)
+    sys.exit(SECRET_EXIT)
+
+
+def cmd_secrets(args: argparse.Namespace) -> None:
+    """Report possible secrets in entries and in the files that never carry `secret_ok`."""
+    found = []
+    for directory in (entries_dir(), archive_dir()):
+        for path in sorted(directory.glob("*.md")) if directory.exists() else []:
+            found += [(f"{directory.name}/{path.name}", *hit)
+                      for hit in unreviewed_secrets(path.read_text(encoding="utf-8"))]
+    for pattern in _ROOT_SECRET_FILES:
+        for path in sorted(VAULT.glob(pattern)):
+            found += [(path.name, *hit) for hit in find_secrets(path.read_text(encoding="utf-8"))]
+    if args.json:
+        import json
+
+        print(json.dumps([dict(zip(("file", "kind", "line", "masked"), row)) for row in found], indent=2))
+        return
+    if not found:
+        print("no possible secrets")
+        return
+    for name, kind, number, masked in found:
+        print(f"{name}: {kind} at line {number}: {masked}")
+
+
+# --- vault format ------------------------------------------------------------
+
+
+def vault_format() -> int:
+    """The format that wrote this vault. No file means 1: every vault from before it."""
+    path = VAULT / FORMAT_FILE
+    if not path.exists():
+        return 1
+    try:
+        return int(path.read_text(encoding="utf-8").strip())
+    except ValueError:
+        sys.exit(f"error: {path} does not hold a format number — fix or delete it")
+
+
+def require_writable_format() -> None:
+    """A newer vault may have a layout this skill would damage by writing to it."""
+    found = vault_format()
+    if found > FORMAT_VERSION:
+        sys.exit(f"error: this vault is format {found}, this skill writes format {FORMAT_VERSION} "
+                 "— update the skill before changing the vault")
+
+
+def stamp_format(version: int) -> None:
+    VAULT.mkdir(parents=True, exist_ok=True)
+    (VAULT / FORMAT_FILE).write_text(f"{version}\n", encoding="utf-8")
+
+
+def cmd_migrate(args: argparse.Namespace) -> None:
+    current = vault_format()
+    steps = range(current + 1, FORMAT_VERSION + 1)
+    if not steps:
+        if not args.dry_run and not (VAULT / FORMAT_FILE).exists():
+            stamp_format(current)
+        print(f"vault is at format {current}, nothing to migrate")
+        return
+    for version in steps:
+        if version not in MIGRATIONS:
+            sys.exit(f"error: no migration registered for format {version}")
+        if args.dry_run:
+            print(f"would migrate format {version - 1} -> {version}")
+            continue
+        MIGRATIONS[version]()
+        stamp_format(version)  # per step, so a failure leaves the vault at the last good format
+        print(f"migrated format {version - 1} -> {version}")
 
 
 # --- write -------------------------------------------------------------------
@@ -308,6 +523,20 @@ def normalize_tags(raw: str, entry_type: str) -> list[str]:
     tags = [t.strip().lstrip("#") for t in raw.split(",") if t.strip()]
     type_tag = f"type/{entry_type}"
     return [type_tag] + [t for t in tags if t != type_tag]
+
+
+def make_slug(raw: str) -> str:
+    slug = re.sub(r"[^a-z0-9-]+", "-", fold(raw)).strip("-")
+    return _DATED_SLUG_RE.sub("", slug)
+
+
+CORE_TAG_CATEGORIES = {"type", "lang", "framework", "infra", "pattern", "domain", "tool"}
+
+
+def new_tag_categories(tags: list[str]) -> list[str]:
+    """Categories no entry uses yet and the core vocabulary does not name."""
+    known = {t.split("/")[0] for t in collect_tags() if "/" in t} | CORE_TAG_CATEGORIES
+    return sorted({t.split("/")[0] for t in tags if "/" in t} - known)
 
 
 def read_body(value: str | None) -> str:
@@ -329,8 +558,7 @@ def cmd_write(args: argparse.Namespace) -> None:
     if args.type not in ALL_TYPES:
         sys.exit(f"error: type must be one of {', '.join(ALL_TYPES)}")
     today = dt.date.today()
-    slug = re.sub(r"[^a-z0-9-]+", "-", args.slug.lower()).strip("-")
-    slug = _DATED_SLUG_RE.sub("", slug)
+    slug = make_slug(args.slug)
     stem = f"{today.isoformat()}-{slug}"
     path = entries_dir() / f"{stem}.md"
     if path.exists() and not args.force:
@@ -338,12 +566,16 @@ def cmd_write(args: argparse.Namespace) -> None:
 
     salience = SALIENCE_NEW_SCHEMA if args.type == "schema" else SALIENCE_NEW
     status = args.status or ("resolved" if args.type in RESOLVED_BY_DEFAULT else "open")
-    related = [r.strip() for r in (args.related or "").split(",") if r.strip()]
+    related = resolve_stems(args.related or "", stem)
+    tags = normalize_tags(args.tags or "", args.type)
+    for category in new_tag_categories(tags):
+        print(f"note: tag category {category!r} is new to this vault — run `tags` to reuse an existing one",
+              file=sys.stderr)
     summary = args.summary or args.title or slug
     front = {
         "type": args.type,
         "date": today.isoformat(),
-        "tags": "[" + ", ".join(normalize_tags(args.tags or "", args.type)) + "]",
+        "tags": "[" + ", ".join(tags) + "]",
         "project": args.project or "",
         # The summary lives with the entry so `reindex` has one source of truth to
         # push out to the MOC, the daily note and the index — three copies with no
@@ -360,9 +592,15 @@ def cmd_write(args: argparse.Namespace) -> None:
     if args.title and not body.lstrip().startswith("# "):
         body = f"# {args.title}\n\n{body}"
     body = f"\n{body}\n"
+    hits = find_secrets(render_entry(front, body))
+    if hits and not args.allow_secret:
+        refuse_secrets(hits)
+    if hits:
+        front["secret_ok"] = "true"  # the person saw the hit; sync and `secrets` stop flagging it
     entries_dir().mkdir(parents=True, exist_ok=True)
     dump_entry(path, front, body)
 
+    deindex(stem)  # an overwrite must not leave the old bullets behind
     insert_under(moc_path(args.type), "## Recent", f"- [[{stem}]] — {summary}")
     daily = daily_path(today)
     if not daily.exists():
@@ -419,14 +657,7 @@ def cmd_relate(args: argparse.Namespace) -> None:
     missing. A link only one side can see is a link the graph does not have.
     """
     path = resolve_entry(args.slug)
-    targets: list[str] = []
-    for raw in (t.strip() for t in args.related.split(",")):
-        if not raw:
-            continue
-        hits = match_entries(raw)
-        stem = hits[0].stem if len(hits) == 1 else raw
-        if stem != path.stem and stem not in targets:
-            targets.append(stem)
+    targets = resolve_stems(args.related, path.stem)
     if not targets:
         sys.exit("error: --related listed nothing to link")
     for stem in targets:
@@ -472,6 +703,15 @@ def cmd_touch(args: argparse.Namespace) -> None:
 MATCH_WEIGHTS = {"slug": 4, "meta": 2, "body": 1}
 
 
+SHORT_TERM = 3  # up to this length a term must be a whole word: `ci` is not in `decisão`
+
+
+def term_in(needle: str, haystack: str) -> bool:
+    if len(needle) <= SHORT_TERM:
+        return re.search(rf"(?<!\w){re.escape(needle)}(?!\w)", haystack) is not None
+    return needle in haystack
+
+
 def search_entries(
     terms: list[str],
     *,
@@ -479,7 +719,7 @@ def search_entries(
     entry_type: str | None = None,
     include_archived: bool = False,
 ) -> list[dict]:
-    needles = [t.lower() for t in terms if t.strip()]
+    needles = [fold(t) for t in terms if t.strip()]
     candidates = [(path, front, body, False) for path, front, body in iter_entries()]
     if include_archived:
         candidates += [(p, f, b, True) for p, f, b in iter_entries(archive_dir())]
@@ -495,16 +735,16 @@ def search_entries(
         if entry_type and front.get("type") != entry_type:
             continue
         haystacks = {
-            "slug": path.stem.lower(),
-            "meta": " ".join(
+            "slug": fold(path.stem),
+            "meta": fold(" ".join(
                 front.get(k, "") for k in ("tags", "project", "related", "summary", "status")
-            ).lower(),
-            "body": body.lower(),
+            )),
+            "body": fold(body),
         }
         score = matched = 0
         for needle in needles:
             weight = max(
-                (w for field, w in MATCH_WEIGHTS.items() if needle in haystacks[field]),
+                (w for field, w in MATCH_WEIGHTS.items() if term_in(needle, haystacks[field])),
                 default=0,
             )
             if weight:
@@ -594,9 +834,15 @@ def decayed_salience(salience: int, idle_days: int) -> int:
     return max(0, math.floor(salience * DECAY_RATE**idle_days))
 
 
+def archive_entry(path: Path) -> Path:
+    """Move an entry to archive/ and out of every index — what groom does to a spent one."""
+    archive_dir().mkdir(parents=True, exist_ok=True)
+    deindex(path.stem)
+    return Path(shutil.move(str(path), str(archive_dir() / path.name)))
+
+
 def cmd_groom(args: argparse.Namespace) -> None:
     today = dt.date.today()
-    archive = VAULT / "archive"
     faded = archived = 0
     for path, front, body in iter_entries():
         if front is None or front.get("type") not in FADEABLE_TYPES:
@@ -622,12 +868,7 @@ def cmd_groom(args: argparse.Namespace) -> None:
         dump_entry(path, front, body)
         faded += 1
         if after <= ARCHIVE_AT:
-            archive.mkdir(parents=True, exist_ok=True)
-            drop_lines_mentioning(moc_path(front["type"]), path.stem)
-            for daily in sorted((VAULT / "daily").glob("*.md")):
-                drop_lines_mentioning(daily, path.stem)
-            drop_lines_mentioning(VAULT / "index.md", path.stem)
-            shutil.move(str(path), str(archive / path.name))
+            archive_entry(path)
             archived += 1
             print(f"archived {path.stem} (salience {after})")
     if not args.dry_run:
@@ -681,6 +922,102 @@ def cmd_restore(args: argparse.Namespace) -> None:
     print(f"restored at salience {front['salience']}, re-indexed into {moc_path(entry_type).name}")
 
 
+# --- archive, forget, relink, supersede --------------------------------------
+
+
+def cmd_archive(args: argparse.Namespace) -> None:
+    path = resolve_entry(args.slug)
+    if (archive_dir() / path.name).exists():
+        sys.exit(f"error: archive/{path.name} already exists — settle the two by hand")
+    print(archive_entry(path))
+
+
+def referrers(stem: str) -> tuple[list[Path], list[Path]]:
+    """Entries listing `stem` in `related`, and entries whose body links to it."""
+    in_related, in_body = [], []
+    for directory in (entries_dir(), archive_dir()):
+        for path, front, body in iter_entries(directory):
+            if front is None or path.stem == stem:
+                continue
+            if stem in link_targets(front.get("related", "")):
+                in_related.append(path)
+            if stem in link_targets(body):
+                in_body.append(path)
+    return in_related, in_body
+
+
+def remove_related(path: Path, stem: str) -> None:
+    front, body = parse_entry(path)
+    front["related"] = render_related([t for t in link_targets(front["related"]) if t != stem])
+    dump_entry(path, front, body)
+
+
+def cmd_forget(args: argparse.Namespace) -> None:
+    """Permanent delete. Without --yes it only reports what would go."""
+    path = resolve_anywhere(args.slug)
+    in_related, in_body = referrers(path.stem)
+    names = lambda paths: ", ".join(p.stem for p in paths) or "none"
+    if not args.yes:
+        print(f"would delete: {path}")
+        print(f"index lines: {count_index_lines(path.stem)}")
+        print(f"listed in related of: {names(in_related)}")
+        print(f"linked from the body of: {names(in_body)}")
+        print("nothing changed — re-run with --yes to delete")
+        return
+    path.unlink()
+    lines = deindex(path.stem)
+    for other in in_related:
+        remove_related(other, path.stem)
+    print(f"deleted {path.stem}: {lines} index lines dropped, removed from related of {names(in_related)}")
+    if in_body:
+        print(f"still linked from the body, left for judgment: {names(in_body)}")
+
+
+def repoint(text: str, source: str, target: str) -> tuple[str, int]:
+    """Aim every wiki-link to `source` at `target`, keeping `|alias` and `#heading`."""
+    return re.subn(rf"\[\[\s*{re.escape(source)}\s*(?=[\]|#])", f"[[{target}", text)
+
+
+def cmd_relink(args: argparse.Namespace) -> None:
+    """After a merge: links to the absorbed entry follow the one that absorbed it."""
+    source, target = resolve_anywhere(args.source).stem, resolve_anywhere(args.target).stem
+    if source == target:
+        sys.exit("error: --from and --to are the same entry")
+    entries = links = 0
+    for directory in (entries_dir(), archive_dir()):
+        for path, front, body in iter_entries(directory):
+            if front is None:
+                continue
+            body, in_body = repoint(body, source, target)
+            related, in_related = repoint(front.get("related", ""), source, target)
+            if not (in_body or in_related):
+                continue
+            unique = [t for t in dict.fromkeys(link_targets(related)) if t != path.stem]
+            front["related"] = render_related(unique)
+            dump_entry(path, front, body)
+            entries, links = entries + 1, links + in_body + in_related
+    dropped = sum(drop_lines_mentioning(p, source) for p in all_index_files())
+    print(f"relink: {links} links repointed in {entries} entries, {dropped} index lines dropped; "
+          f"{source} file kept")
+
+
+def cmd_supersede(args: argparse.Namespace) -> None:
+    old, new = resolve_entry(args.slug), resolve_entry(args.by)
+    front, body = parse_entry(old)
+    if front is None:
+        sys.exit(f"error: {old} has no frontmatter")
+    changes = []
+    if front.get("status") != "superseded":
+        front["status"] = "superseded"
+        dump_entry(old, front, body)
+        changes.append(f"{old.stem}: status superseded")
+    if add_related(old, new.stem):
+        changes.append(f"{old.stem} -> {new.stem}")
+    if add_related(new, old.stem):
+        changes.append(f"{new.stem} -> {old.stem}")
+    print("\n".join(changes) or "already superseded and linked, nothing to change")
+
+
 # --- stats -------------------------------------------------------------------
 
 
@@ -706,7 +1043,10 @@ def collect_stats() -> dict:
     moc_links = {t.strip() for t in _WIKILINK_RE.findall(moc_text)}
 
     orphans: list[str] = []
+    secrets: list[str] = []
     for path, front, body in iter_entries():
+        if unreviewed_secrets(path.read_text(encoding="utf-8")):
+            secrets.append(path.stem)
         if front is None or "type" not in front:
             invalid.append(path.stem)
             continue
@@ -724,7 +1064,10 @@ def collect_stats() -> dict:
 
     size = sum(f.stat().st_size for f in VAULT.rglob("*") if f.is_file()) if VAULT.exists() else 0
     return {
+        "sync": sync_state(),
         "vault": str(VAULT),
+        "format": vault_format(),
+        "possible_secrets": sorted(secrets),
         "total_entries": len(slugs),
         # An entry whose frontmatter no longer parses has no type to count, so
         # by_type cannot sum to the total on its own. Reporting `classified`
@@ -741,8 +1084,38 @@ def collect_stats() -> dict:
         "invalid_frontmatter": sorted(invalid),
         "disk_bytes": size,
         "suggest_groom": len(warn) > GROOM_SUGGEST_AT,
-        "suggest_audit": bool(orphans or unresolved or invalid),
+        "suggest_audit": bool(orphans or unresolved or invalid or secrets),
     }
+
+
+def sync_state() -> dict:
+    """What the 30-minute timer cannot say on its own: did the last sync work, and what waits."""
+    blocker = sync_blocker()
+    if blocker:
+        return {"off": blocker}
+    ahead = git("rev-list", "--count", "@{u}..HEAD")  # local refs only, no network
+    return {
+        "off": None,
+        "last": read_sync_status(),
+        "merge_pending": (VAULT / ".git" / "MERGE_HEAD").exists(),
+        "ahead": int(ahead.stdout) if ahead.returncode == 0 else None,
+    }
+
+
+def sync_row(sync: dict) -> str:
+    if sync["off"]:
+        return f"off ({sync['off']})"
+    last = sync["last"]
+    parts = [f"{last['at'][:10]} {last['outcome']}" if last else "never synced"]
+    if sync["merge_pending"]:
+        parts.append("merge to resolve")
+    if sync["ahead"]:
+        parts.append(f"{sync['ahead']} commits ahead")
+    return ", ".join(parts)
+
+
+def sync_needs_attention(sync: dict) -> bool:
+    return bool(sync.get("last")) and sync["last"]["outcome"] in ("stopped", "error")
 
 
 def cmd_stats(args: argparse.Namespace) -> None:
@@ -759,6 +1132,8 @@ def cmd_stats(args: argparse.Namespace) -> None:
         ("archived", str(data["archived"])),
         ("unique link targets", str(data["unique_link_targets"])),
         ("disk size", f"{mib:.1f} MiB"),
+        ("format", str(data["format"])),
+        ("sync" + (" ⚠️" if sync_needs_attention(data["sync"]) else ""), sync_row(data["sync"])),
     ]
     for entry_type, count in data["by_type"].items():
         rows.append((f"  {entry_type}", str(count)))
@@ -774,6 +1149,8 @@ def cmd_stats(args: argparse.Namespace) -> None:
         rows.append(("unresolved links", str(len(data["unresolved_links"]))))
     if data["invalid_frontmatter"]:
         rows.append(("invalid frontmatter ⚠️", str(len(data["invalid_frontmatter"]))))
+    if data["possible_secrets"]:
+        rows.append(("possible secrets ⚠️", str(len(data["possible_secrets"]))))
     width = max(len(label) for label, _ in rows)
     for label, value in rows:
         print(f"{label.ljust(width)}  {value}")
@@ -781,6 +1158,9 @@ def cmd_stats(args: argparse.Namespace) -> None:
         print(f"\n⚠️  {len(data['fade_warning'])} entries near the archive threshold — run groom.")
     if data["suggest_audit"]:
         print("⚠️  Integrity issues found — run audit.")
+    if sync_needs_attention(data["sync"]):
+        last = data["sync"]["last"]
+        print(f"⚠️  Last sync {last['outcome']}: {last['message']}")
 
 
 # --- tags --------------------------------------------------------------------
@@ -855,6 +1235,7 @@ def cmd_audit(args: argparse.Namespace) -> None:
         ("stale daily references", [f"{p.name}: {t}" for p, t in stale_daily], True),
         ("broken wiki-links in entries", data["unresolved_links"], False),
         ("invalid frontmatter", data["invalid_frontmatter"], False),
+        ("possible secrets in entries", data["possible_secrets"], False),
     ]
     print(f"{'check'.ljust(30)}  count")
     for label, items, _ in findings:
@@ -1110,15 +1491,19 @@ def topics_allow(rules: tuple[list[str], list[str]], topics: list[str]) -> bool:
 
 
 def local_slugs(rule_sets: list[tuple[list[str], list[str]]]) -> set[str]:
-    """Entries that never leave this machine. An unparseable entry counts as local."""
-    if not rule_sets:
-        return set()
-    return {
+    """Entries that never leave this machine: held by the rules, or holding a secret.
+
+    An unparseable entry counts as local under rules. A possible secret keeps an
+    entry home even with no sync-topics file at all, so callers cannot skip this
+    on an empty rule list.
+    """
+    by_rules = {
         path.stem
         for directory in (entries_dir(), archive_dir())
         for path, front, _ in iter_entries(directory)
         if front is None or not all(topics_allow(r, entry_topics(front)) for r in rule_sets)
-    }
+    } if rule_sets else set()
+    return by_rules | secret_slugs()
 
 
 def local_files(rule_sets: list[tuple[list[str], list[str]]]) -> set[str]:
@@ -1259,10 +1644,10 @@ def cmd_topics(args: argparse.Namespace) -> None:
         [parse_topic_rules((VAULT / TOPICS_FILE).read_text(encoding="utf-8"))]
         if (VAULT / TOPICS_FILE).exists() else []
     )
-    if not sets:
+    local = local_slugs(sets)
+    if not sets and not local:
         print(f"no {TOPICS_FILE} file: every entry syncs")
         return
-    local = local_slugs(sets)
     every = sorted(p.stem for d in (entries_dir(), archive_dir()) if d.exists() for p in d.glob("*.md"))
     print(f"{len(every) - len(local)} entries sync, {len(local)} stay on this machine")
     for name in sorted(local_files(sets)):
@@ -1311,49 +1696,95 @@ def commit_all(message: str) -> bool:
     return True
 
 
+SYNC_STATUS_FILE = "mentat-sync-status"
+
+
+class SyncExit(SystemExit):
+    """A sync that ends early; `outcome` is what the status file records."""
+
+    def __init__(self, outcome: str, message: str):
+        super().__init__(message)
+        self.outcome = outcome
+
+
+def read_sync_status() -> dict | None:
+    path = VAULT / ".git" / SYNC_STATUS_FILE
+    if not path.exists():
+        return None
+    at, _, rest = path.read_text(encoding="utf-8").strip().partition(" ")
+    outcome, _, message = rest.partition(" ")
+    return {"at": at, "outcome": outcome, "message": message}
+
+
+def record_sync_status(outcome: str, message: str) -> None:
+    """One line per vault, rewritten every run: the timer has no log to read."""
+    if not (VAULT / ".git").is_dir():
+        return
+    line = f"{dt.datetime.now().isoformat(timespec='seconds')} {outcome} {' '.join(message.split())}"
+    (VAULT / ".git" / SYNC_STATUS_FILE).write_text(line + "\n", encoding="utf-8")
+
+
 def cmd_sync(args: argparse.Namespace) -> None:
+    try:
+        outcome, message = run_sync()
+    except BaseException as exc:  # sys.exit included: a failed run is what must be recorded
+        outcome = getattr(exc, "outcome", "error")
+        message = str(exc.code) if isinstance(exc, SystemExit) else repr(exc)
+        raise
+    finally:
+        record_sync_status(outcome, message)
+
+
+def run_sync() -> tuple[str, str]:
+    """Print as it goes; returns (outcome, message) for the status file."""
     blocker = sync_blocker()
     if blocker:
         print(f"sync off: {blocker}")
-        return
+        return "off", blocker
     if (VAULT / ".git" / "MERGE_HEAD").exists():
-        sys.exit("error: a previous sync left a merge to resolve — settle the conflicted "
-                 "files, `git commit`, then sync again")
+        raise SyncExit("stopped", "error: a previous sync left a merge to resolve — settle the "
+                       "conflicted files, `git commit`, then sync again")
     restore_local()  # a sync that stopped midway left local lines set aside
     for item in ensure_sync_config():
         print(f"configured {item}")
+    for slug in sorted(secret_slugs()):
+        print(f"kept local, possible secret: {slug}")
     fetched = git("fetch", "--quiet")
     if fetched.returncode:
-        sys.exit(f"error: fetch failed, nothing was committed: {fetched.stderr.strip()}")
+        raise SyncExit("error", f"error: fetch failed, nothing was committed: {fetched.stderr.strip()}")
     host = platform.node() or "unknown-host"
-    if commit_all(f"chore(memoria): sync de {host}"):
+    if commit_all(f"chore(memory): sync from {host}"):
         print(f"committed local changes from {host}")
 
     before = git("rev-parse", "HEAD").stdout.strip()
-    pulled = git("merge", "--no-edit", "-m", "chore(memoria): mescla memória de outra máquina", "@{u}")
+    pulled = git("merge", "--no-edit", "-m", "chore(memory): merge memory from another machine", "@{u}")
     if pulled.returncode:
         conflicted = git("diff", "--name-only", "--diff-filter=U").stdout.split()
         if not conflicted:
             restore_local()
-            sys.exit(f"error: merge failed, local commits are safe: {pulled.stderr.strip() or pulled.stdout.strip()}")
+            raise SyncExit("error", f"error: merge failed, local commits are safe: "
+                           f"{pulled.stderr.strip() or pulled.stdout.strip()}")
         print("sync stopped: these files changed differently on two machines:")
         for name in conflicted:
             print(f"  - {name}")
-        sys.exit("resolve them, `git commit`, then sync again — local-only lines come back on that sync")
+        raise SyncExit("stopped", f"conflicts in {', '.join(conflicted)} — resolve them, "
+                       "`git commit`, then sync again; local-only lines come back on that sync")
 
     if git("rev-parse", "HEAD").stdout.strip() != before:
         fixed = reconcile_indexes()
-        if commit_all("chore(memoria): reconcilia índices após sync"):
+        if commit_all("chore(memory): reconcile indexes after sync"):
             print(f"reconciled indexes after merge ({fixed} files deduplicated)")
 
     pushed = git("push")
     if pushed.returncode:
         restore_local()
-        sys.exit(f"error: push failed, local commits are safe: {pushed.stderr.strip()}")
+        raise SyncExit("error", f"error: push failed, local commits are safe: {pushed.stderr.strip()}")
     local = local_slugs(topic_rule_sets())
     restore_local()
     kept = f", {len(local)} entries kept on this machine" if local else ""
-    print(f"sync ok: vault matches the remote{kept}")
+    message = f"vault matches the remote{kept}"
+    print(f"sync ok: {message}")
+    return "ok", message
 
 
 # --- self-check --------------------------------------------------------------
@@ -1399,9 +1830,12 @@ def selfcheck() -> None:
     assert PERMANENT_TYPES.isdisjoint(FADEABLE_TYPES), "a type cannot be both permanent and fadeable"
 
     check_index_editing()
+    check_text_helpers()
     check_orphan_detection()
     check_stats_accounting()
     check_front_merge()
+    check_secret_detection()
+    check_versions()
     print(f"selfcheck ok (100 salience, 14 idle days: 1 run={single}, 2 runs={weekly}, 14 runs={daily})")
 
 
@@ -1446,6 +1880,30 @@ def check_index_editing() -> None:
     assert yaml_str('fixed CORS: only on "502"') == '"fixed CORS: only on \\"502\\""'
 
 
+def check_text_helpers() -> None:
+    """Block lists, accent folding, whole-word short terms, slugs, relinking, sync row."""
+    front, _ = split_front('---\ntype: bug\ntags:\n  - type/bug\n  - "lang/c++"\nrelated:\n  - "[[2026-01-01-a]]"\nstatus: open\nproject:\n---\nx')
+    assert front["tags"] == '[type/bug, "lang/c++"]', front["tags"]
+    assert front["related"] == '["[[2026-01-01-a]]"]' and front["status"] == "open" and front["project"] == ""
+
+    assert fold("Decisão Memória") == "decisao memoria"
+    assert term_in(fold("decisão"), fold("A DECISAO foi tomada")), "accents must not matter"
+    assert not term_in("ci", fold("decisão")), "a short term must not match inside a word"
+    assert term_in("ci", "the ci pipeline") and term_in("ci", "2026-01-01-ci-fix")
+    assert term_in("cors", "cors-fix"), "longer terms keep substring matching"
+
+    assert make_slug("decisão-de-memória") == "decisao-de-memoria"
+    assert make_slug("2026-01-01-Foo Bar") == "foo-bar"
+
+    text = "see [[old]], [[old|alias]], [[old#h]] and [[older]]"
+    assert repoint(text, "old", "new") == ("see [[new]], [[new|alias]], [[new#h]] and [[older]]", 3)
+
+    assert sync_row({"off": "no remote"}) == "off (no remote)"
+    row = sync_row({"off": None, "last": {"at": "2026-01-02T10:00:00", "outcome": "ok"}, "merge_pending": True, "ahead": 2})
+    assert row == "2026-01-02 ok, merge to resolve, 2 commits ahead", row
+    assert sync_needs_attention({"last": {"outcome": "error"}}) and not sync_needs_attention({"last": {"outcome": "ok"}})
+
+
 def check_orphan_detection() -> None:
     """An entry is indexed only if a MOC links to it — not if its slug appears.
 
@@ -1477,6 +1935,61 @@ def check_orphan_detection() -> None:
             assert orphans == ["2026-01-01-cors"], f"prefix collision hid an orphan: {orphans}"
         finally:
             VAULT = original
+
+
+def check_secret_detection() -> None:
+    """High-precision hits, quiet placeholders, and a mask that never leaks the value."""
+    # Built by concatenation so this file does not trip a secret scanner itself.
+    hits = {
+        "private key": "-----BEGIN RSA " + "PRIVATE KEY-----",
+        "aws access key": "key AKIA" + "ABCDEFGHIJKLMNOP here",
+        "github token": "ghp_" + "a1b2c3d4e5f6a1b2c3d4e5f6",
+        "gitlab token": "glpat-" + "a1b2c3d4e5f6a1b2c3d4",
+        "slack token": "xoxb-" + "123456789012-abcdefgh",
+        "api key": "sk-" + "proj-a1b2c3d4e5f6a1b2c3d4",
+        "jwt": "eyJhbGciOi" + ".eyJzdWIiOiIx" + ".SflKxwRJSMeKKF2QT4",
+        "assigned secret": "password: hunter2hunter2",
+    }
+    for kind, text in hits.items():
+        found = find_secrets(f"ok\n{text}")
+        assert [(k, n) for k, n, _ in found] == [(kind, 2)], (kind, found)
+        value = text.split(": ")[-1] if kind == "assigned secret" else text
+        assert all(value not in masked for _, _, masked in found), f"{kind}: mask leaked the value"
+    assert find_secrets('API_KEY = "abcd1234efgh"')[0][2].startswith("abcd"), "mask keeps the first 4 characters"
+    assert "(12 chars)" in find_secrets("token=abcdefghijkl")[0][2], "mask reports the length"
+
+    quiet = [
+        "password: <your-password>", "token = {token}", "api_key=$GITHUB_TOKEN_VALUE",
+        "secret: xxxxxxxxxxxx", "password = ***********", "senha: changeme123",
+        "token: example-token-value", "password: short", "the token is expired",
+        "sk-learn is a library", "ghp_ is the prefix", "eyJ alone is not a jwt",
+    ]
+    for text in quiet:
+        assert not find_secrets(text), f"false alarm on {text!r}"
+
+    assert unreviewed_secrets("---\ntype: bug\n---\n" + hits["github token"]), "an unreviewed secret must be reported"
+    assert not unreviewed_secrets("---\ntype: bug\nsecret_ok: true\n---\n" + hits["github token"]), (
+        "secret_ok must silence the check"
+    )
+
+
+def check_versions() -> None:
+    """The skill version agrees with SKILL.md, and the format registry has no gap."""
+    assert set(MIGRATIONS) == set(range(2, FORMAT_VERSION + 1)), "every format after 1 needs a migration"
+    skill_md = Path(__file__).resolve().parent.parent / "SKILL.md"
+    if skill_md.exists():
+        block = _FM_RE.match(skill_md.read_text(encoding="utf-8"))
+        declared = re.search(r"(?m)^metadata:\s*\n(?:[ \t]+.*\n)*?[ \t]+version:\s*[\"']?([^\"'\s]+)",
+                             block.group(1) + "\n") if block else None
+        if declared:
+            assert declared.group(1) == SKILL_VERSION, (
+                f"SKILL.md metadata.version {declared.group(1)} != SKILL_VERSION {SKILL_VERSION}"
+            )
+    init_script = Path(__file__).resolve().parent / "init-vault.sh"
+    if init_script.exists():
+        assert f"echo {FORMAT_VERSION} > " in init_script.read_text(encoding="utf-8"), (
+            "init-vault.sh must stamp the current FORMAT_VERSION"
+        )
 
 
 def check_front_merge() -> None:
@@ -1552,10 +2065,66 @@ def check_stats_accounting() -> None:
 
 # --- CLI ---------------------------------------------------------------------
 
+# git runs these two in the middle of a sync, which already holds the lock.
+UNLOCKED_COMMANDS = {"merge-entry", "check-staged"}
+LOCK_WAIT_SECONDS = 30
+READ_ONLY_COMMANDS = {"search", "stats", "tags", "topics", "secrets"}
+
+
+def changes_vault(args: argparse.Namespace) -> bool:
+    if args.command == "audit":
+        return args.fix
+    if args.command == "migrate":
+        return not args.dry_run
+    return args.command not in READ_ONLY_COMMANDS | UNLOCKED_COMMANDS
+
+
+def try_lock_once(handle) -> bool:
+    """One non-blocking attempt at the exclusive lock: the only per-platform step.
+
+    The Windows branch is untested (written on macOS).
+    """
+    if os.name == "nt":
+        import msvcrt
+
+        try:
+            handle.seek(0)  # msvcrt locks from the current position
+            msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+            return True
+        except OSError:
+            return False
+    import fcntl
+
+    try:
+        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return True
+    except OSError:
+        return False
+
+
+@contextlib.contextmanager
+def vault_lock():
+    """One command at a time: sync briefly strips local-only lines from working files."""
+    if not (VAULT / ".git").is_dir():
+        yield
+        return
+    with open(VAULT / ".git" / "mentat-lock", "w") as handle:
+        # A sync stuck on the network must not freeze every recall: wait a
+        # bounded time, then go ahead and say so.
+        deadline = time.monotonic() + LOCK_WAIT_SECONDS
+        while not try_lock_once(handle):
+            if time.monotonic() >= deadline:
+                print(f"note: another vault command held the lock for {LOCK_WAIT_SECONDS}s — "
+                      "going ahead without it; check `stats` for the sync state", file=sys.stderr)
+                break
+            time.sleep(0.2)
+        yield
+
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--selfcheck", action="store_true", help="verify the decay model and exit")
+    parser.add_argument("--version", action="store_true", help="print the skill and vault format versions")
     sub = parser.add_subparsers(dest="command")
 
     write = sub.add_parser("write", help="create an entry and index it everywhere")
@@ -1569,6 +2138,8 @@ def main() -> None:
     write.add_argument("--status")
     write.add_argument("--body", help="entry body; '-' forces stdin, piped stdin is read anyway")
     write.add_argument("--force", action="store_true")
+    write.add_argument("--allow-secret", action="store_true",
+                       help="write although the text looks like a secret, after the person agreed")
     write.set_defaults(func=cmd_write)
 
     touch = sub.add_parser("touch", help="reconsolidate entries that proved useful")
@@ -1605,6 +2176,25 @@ def main() -> None:
     restore.add_argument("slug")
     restore.set_defaults(func=cmd_restore)
 
+    archive = sub.add_parser("archive", help="move one entry to archive/ and out of every index")
+    archive.add_argument("slug")
+    archive.set_defaults(func=cmd_archive)
+
+    forget = sub.add_parser("forget", help="permanently delete an entry (report only without --yes)")
+    forget.add_argument("slug")
+    forget.add_argument("--yes", action="store_true", help="actually delete")
+    forget.set_defaults(func=cmd_forget)
+
+    relink = sub.add_parser("relink", help="after a merge: repoint links from one entry to another")
+    relink.add_argument("--from", dest="source", required=True)
+    relink.add_argument("--to", dest="target", required=True)
+    relink.set_defaults(func=cmd_relink)
+
+    supersede = sub.add_parser("supersede", help="mark an entry superseded and link it both ways")
+    supersede.add_argument("--slug", required=True, help="the old entry")
+    supersede.add_argument("--by", required=True, help="the entry that replaces it")
+    supersede.set_defaults(func=cmd_supersede)
+
     stats = sub.add_parser("stats", help="counts and health signals")
     stats.add_argument("--json", action="store_true")
     stats.set_defaults(func=cmd_stats)
@@ -1612,6 +2202,14 @@ def main() -> None:
     tags = sub.add_parser("tags", help="the tag vocabulary already in use, with counts")
     tags.add_argument("--json", action="store_true")
     tags.set_defaults(func=cmd_tags)
+
+    secrets = sub.add_parser("secrets", help="entries and root files that look like they hold a secret")
+    secrets.add_argument("--json", action="store_true")
+    secrets.set_defaults(func=cmd_secrets)
+
+    migrate = sub.add_parser("migrate", help="bring the vault up to the format this skill writes")
+    migrate.add_argument("--dry-run", action="store_true")
+    migrate.set_defaults(func=cmd_migrate)
 
     audit = sub.add_parser("audit", help="integrity checks across entries, MOCs and daily notes")
     audit.add_argument("--fix", action="store_true")
@@ -1633,13 +2231,19 @@ def main() -> None:
     merge_entry.set_defaults(func=cmd_merge_entry)
 
     args = parser.parse_args()
+    if args.version:
+        print(f"mentat skill {SKILL_VERSION}, vault format {FORMAT_VERSION}")
+        return
     if args.selfcheck:
         selfcheck()
         return
     if not getattr(args, "func", None):
         parser.print_help()
         sys.exit(1)
-    args.func(args)
+    if changes_vault(args):
+        require_writable_format()
+    with contextlib.nullcontext() if args.command in UNLOCKED_COMMANDS else vault_lock():
+        args.func(args)
 
 
 if __name__ == "__main__":

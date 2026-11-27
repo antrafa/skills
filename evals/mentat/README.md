@@ -1,12 +1,14 @@
 # Evals
 
-Three scripts, split by what they can honestly measure.
+Scripts and a benchmark, split by what they can honestly measure.
 
 | Script | Covers | Cost |
 |---|---|---|
 | `run_script_evals.py` | vault.py's arithmetic and cross-file consistency | seconds, no model |
+| `run_setup_evals.py` | the installer and the hooks, run in a temporary `HOME` | seconds, no model |
 | `seed_vault.py` | throwaway vaults with ages relative to today | instant |
 | `grade_agent_runs.py` | the vault state an agent run left behind | seconds, no model |
+| `recall_bench/` | whether an agent with the skill answers questions about a seeded vault better than one without; its own README explains it | model runs |
 
 Agent runs themselves are spawned by hand — one subagent per arm — because what
 they test is judgment, and judgment needs a model.
@@ -14,9 +16,11 @@ they test is judgment, and judgment needs a model.
 ## Run the deterministic half
 
 ```bash
-./run_script_evals.py        # 44 assertions, exit code 1 on any failure
+./run_script_evals.py        # exit code 1 on any failure
 ./run_script_evals.py -v     # show evidence for passes too
 ```
+
+CI runs this half on every change to `mentat/**` or `evals/mentat/**`.
 
 This is the one to run after touching `vault.py`. It covers evals 1, 4, 7, 9 and
 10 plus the mechanical half of 5. `vault.py --selfcheck` is the faster inner loop;

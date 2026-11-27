@@ -12,6 +12,9 @@ existed=0
 
 mkdir -p "$VAULT_DIR"/{entries,maps,daily,archive}
 
+# Keep this number equal to FORMAT_VERSION in vault.py (--selfcheck verifies it).
+[[ -f "$VAULT_DIR/.mentat-format" ]] || echo 1 > "$VAULT_DIR/.mentat-format"
+
 if [[ ! -f "$VAULT_DIR/core-memory.md" ]]; then
   cat > "$VAULT_DIR/core-memory.md" << 'EOF'
 # Core Memory & Intent

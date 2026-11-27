@@ -8,6 +8,7 @@ naming. Read this before writing; the ten body templates live beside it in
 - [Entry bodies by type](TEMPLATES.md) — the ten body templates, in their own file
 - [Vault files](#vault-files) — MOC, daily note, index, profile, core memory
 - [Naming](#naming) — slugs, links, tags
+- [Vault format](#vault-format) — the `.mentat-format` version stamp
 
 `scripts/vault.py write` generates frontmatter for you and is the recommended
 path — it cannot get the field values wrong. The reference below matters when you
@@ -49,6 +50,7 @@ related: ["[[2026-01-04-api-gateway-timeout]]"]
 | `decayed_at` | Last time Groom applied decay. Keeps Groom cadence-insensitive — do not remove it |
 | `status` | `open`, `resolved` or `superseded` |
 | `related` | Quoted wiki-links to sibling entries |
+| `secret_ok` | Optional. `true` only when the person accepted an entry the secret check flagged; it stops `secrets` listing it and lets sync push it |
 
 ### The `#` rule
 
@@ -63,6 +65,10 @@ tags: [#type/bug, #infra/nginx]   # breaks the entry
 
 The `#` belongs in two places only: inline tags inside the body text, and search
 or graph queries such as `tag:#type/bug`.
+
+Lists written in block style — what Obsidian's properties panel produces — are
+accepted. They come back in flow style (`[a, b]`) the next time `vault.py`
+changes the entry.
 
 ### Why `summary` is quoted
 
@@ -228,13 +234,18 @@ on demand via **Load**, never automatically.
 | Frontmatter tag | `category/subcategory` | `lang/typescript`, `infra/docker` |
 | Inline tag | `#category/subcategory` | `#lang/typescript` |
 
+Slugs are ASCII: accents are folded (`decisão` becomes `decisao`).
+
 Slugs describe the finding, not the topic: `fix-auth-token-refresh` tells you what
 you will get, `auth-notes` does not.
 
 ### Tag categories
 
 Consistency here is what makes tags searchable — a category used two ways is worse
-than no category:
+than no category. These seven are a starting vocabulary, not a closed set:
+`vault.py tags` shows the vocabulary actually in use, and `write` prints a `note:`
+when a tag uses a category nobody has used yet. A tag must not repeat the `project`
+field — `project/myapp` duplicates `project: myapp`.
 
 - `type/` — entry type, always first (`type/bug`, `type/schema`)
 - `lang/` — languages (`lang/typescript`, `lang/python`)
@@ -243,3 +254,17 @@ than no category:
 - `pattern/` — patterns (`pattern/retry`, `pattern/circuit-breaker`)
 - `domain/` — business domain (`domain/auth`, `domain/payments`)
 - `tool/` — tools (`tool/git`, `tool/obsidian`)
+
+Tags are also what `sync-topics` matches when the vault is shared; see
+[Choosing what syncs](SYNC.md#choosing-what-syncs).
+
+---
+
+## Vault format
+
+The vault records its format version in `.mentat-format` at its root. A missing
+file means format 1, so vaults made before the file existed need nothing.
+`vault.py --version` prints the skill version and the format it writes, and
+`stats` shows a `format` row. A vault newer than the skill refuses commands that
+change it; reads still work. When the vault is older, `vault.py migrate` brings
+it up (see [Migrate](OPERATIONS.md#migrate)).

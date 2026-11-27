@@ -12,7 +12,10 @@ description: >-
   last time", "didn't I write this down?" — or asks to remember, save, note or
   jot something down, to load project context or their profile, or to check
   vault activity, health, grooming, auditing, merging or splitting entries,
-  or to set the vault up for every agent or sync it across machines.
+  or to set the vault up for every agent or sync it across machines. Also
+  when the user types /mentat or $mentat, or asks the same in Portuguese:
+  "lembra disso", "anota aí", "o que decidimos sobre X?", "como resolvi isso da
+  última vez?".
   Reach for it even when the user never says "mentat" or "vault": any request
   that depends on what happened in a past session is a recall, and any durable
   fact the user hands over is worth capturing.
@@ -45,7 +48,7 @@ or search — so resolve it deliberately instead of guessing.
 
 | Signal in the input | Operation |
 |---|---|
-| A leading keyword: `load`, `profile`, `review`, `status`, `amend`, `groom`, `restore`, `audit`, `merge`, `split`, `forget`, `export`, `import`, `consolidate`, `setup`, `sync`, `topics`, `uninstall` | That operation |
+| A leading keyword: `load`, `profile`, `review`, `status`, `amend`, `groom`, `restore`, `audit`, `merge`, `split`, `archive`, `supersede`, `forget`, `secrets`, `migrate`, `export`, `import`, `consolidate`, `setup`, `sync`, `topics`, `uninstall` | That operation |
 | Asserts something — "we fixed X", "decided on Y", "remember that Z", a pasted snippet, a postmortem | [Remember](#remember) |
 | Asks something, or is a bare topic — "what was the CORS fix?", "nginx cors", "did I note anything about retries?" | [Recall](#recall) |
 | Genuinely ambiguous | [Recall](#recall) first |
@@ -62,7 +65,7 @@ For frontmatter, tagging rules and naming conventions, read
 type you are writing, [TEMPLATES.md](references/TEMPLATES.md) — one section per
 type, so read the one you need rather than all ten.
 
-For Groom, Restore, Audit, Merge, Split, Forget, Export, Import and Consolidate,
+For Groom, Restore, Audit, Merge, Split, Archive, Supersede, Forget, Secrets, Migrate, Export, Import and Consolidate,
 read [OPERATIONS.md](references/OPERATIONS.md). For Setup (make the vault the
 main memory of the agents the person chooses, absorb what they remembered on
 their own, or back it out with Uninstall) and
@@ -94,12 +97,15 @@ Create a new entry.
    decides whether the entry is permanent or fadeable, so it is worth a moment.
 3. **Deduplicate.** `vault.py search <key concepts>` before writing. On a strong
    match, ask whether to [Amend](#amend) instead — a second entry on the same
-   subject splits the knowledge and neither copy stays current.
+   subject splits the knowledge and neither copy stays current. When the new fact
+   *replaces* an older entry rather than repeating it (a decision that changed),
+   write the new entry, then `vault.py supersede --slug <old> --by <new>`: the old
+   one stays as history and recall marks it `[superseded]`.
 4. **Thread.** Name every concept worth linking: people, projects, technologies,
    related entries. Each becomes a `[[wiki-link]]` in kebab-case. Err toward more
    links, including ones with no target yet — an unresolved link is Obsidian
    showing you a knowledge gap, not an error. Pass sibling entries through
-   `--related` rather than writing them into the body alone: the script mirrors
+   `--related` (a slug works with or without its date prefix) rather than writing them into the body alone: the script mirrors
    each one back onto its target, and a link the other side cannot see is a link
    the graph does not have.
 5. **Write.** Join the vocabulary already in use — `scripts/vault.py tags` lists
@@ -121,6 +127,20 @@ Create a new entry.
    ...
    EOF
    ```
+
+`write` scans the title, summary and body for something that looks like a secret
+(private key, cloud or API token, JWT, a `password=` or `token:` assignment). On
+a hit it saves nothing, prints `secret check: <kind> at line N: <masked>` and
+exits 3. Show the user the masked lines and **ask** which they want:
+
+- **Save a redacted version** — you replace the value with a placeholder such as
+  `<token>` and run `write` again. The usual right answer: the lesson rarely
+  needs the value.
+- **Save it as is** — `--allow-secret`, which marks the entry `secret_ok: true`.
+  Say that it will then also sync if the vault is shared.
+- **Do not save.**
+
+Never pass `--allow-secret` without that answer.
 
 Completion: dedup checked, `vault.py write` reported a path, and the user knows
 what was saved and where. When you passed `--related`, it also printed one
@@ -145,6 +165,9 @@ Search the vault and present what matches.
    `salience  type  slug — summary`, ranked by how many of your terms an entry
    matched and then by salience. That is the first three layers of the sieve
    collapsed into one call, so there is no reason to hand-roll `grep` for it.
+   Search folds accents (`decisao` finds `decisão`) and matches terms of three
+   characters or fewer as whole words only, so a short term does not drown the
+   ranking in substrings.
 
    `--project <slug>` and `--type <type>` narrow it when a vault spanning several
    projects returns the right answer for the wrong one. Reach for them once the
@@ -188,7 +211,9 @@ Load a core memory to anchor the session.
 
 1. **Resolve.** With a project name (`/mentat load myapp`), use
    `~/.mentat/core-memory-myapp.md`; without one, `~/.mentat/core-memory.md`. If
-   neither exists, ask what the Intent Anchor should be and create it.
+   neither exists, or the file is still the placeholder `init-vault.sh` writes
+   (its Intent Anchor reads `(Define the current main objective)`), ask what the
+   Intent Anchor should be and create or fill it.
 2. **Adopt.** Read it and treat its intent and constraints as context for the
    rest of the session. Only on explicit invocation — silently adopting rules the
    user did not ask for makes later behavior impossible to explain.
@@ -238,12 +263,25 @@ scripts/vault.py stats
 
 It reports vault path, total and per-type entry counts, archived count, unique
 link targets, disk size, entries nearing the archive threshold, orphans, unresolved
-links and invalid frontmatter — flagging with ⚠️ when a threshold is crossed.
+links, invalid frontmatter and possible secrets — flagging with ⚠️ when a threshold is crossed. Its
+`sync` row says `off (<reason>)`, or gives the outcome of the last sync with its
+date, whether a merge is waiting to be resolved and how many commits are not yet
+pushed. Its `format` row compares the vault's format with the one this skill
+writes.
 
 1. **Run it** and pass the table through; do not recount by hand.
 2. **Act on the flags.** Suggest [Groom](references/OPERATIONS.md#groom) when it
    flags fading entries and [Audit](references/OPERATIONS.md#audit) when it flags
-   integrity issues. Explain what each would do before running it.
+   integrity issues. A ⚠️ on the `sync` row means the last sync stopped or
+   failed: run [Sync](references/SYNC.md#sync), or follow
+   [Resolving a stopped sync](references/SYNC.md#resolving-a-stopped-sync) when a
+   merge is waiting. A ⚠️ on `possible secrets` means `vault.py secrets` lists the
+   entries: ask the user about each one, as in
+   [Secrets](references/OPERATIONS.md#secrets). A `format` row that says the
+   vault is behind means [Migrate](references/OPERATIONS.md#migrate); one that
+   says it is ahead means the skill is out of date — update it, because commands
+   that change the vault refuse to run until then. Explain what each would do
+   before running it.
 
 Completion: table presented, and any ⚠️ turned into a concrete suggestion.
 
@@ -271,6 +309,9 @@ Fold new information into an existing entry.
    index and every daily note — from the one place the summary is stored. Editing
    those by hand means finding three or more copies and getting them to agree,
    which is how a MOC ends up describing an entry that no longer says that.
+
+A body edited by hand skips the check `write` runs, so finish with
+`vault.py secrets`: it lists what an edit let through.
 
 Completion: body updated, `touch` applied, new links threaded both ways, and
 `reindex` run if the summary changed.

@@ -1,0 +1,43 @@
+name: mentat check
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "mentat/**"
+      - "evals/mentat/**"
+      - ".github/workflows/mentat-check.yml"
+  pull_request:
+    paths:
+      - "mentat/**"
+      - "evals/mentat/**"
+      - ".github/workflows/mentat-check.yml"
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+      - run: python3 mentat/scripts/vault.py --selfcheck
+      # the sync tests commit in temporary repositories
+      - run: |
+          git config --global user.name "ci"
+          git config --global user.email "ci@example.invalid"
+          git config --global init.defaultBranch main
+      - run: python3 evals/mentat/run_script_evals.py
+      - run: python3 evals/mentat/run_setup_evals.py
+      - run: python3 mentat/hooks/guard_vault.py --self-test
+      - run: python3 mentat/hooks/capture_reminder.py --self-test
+
+  # Pure logic and imports only: the sync tests need POSIX git and shell behavior.
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+      - run: python mentat/scripts/vault.py --selfcheck

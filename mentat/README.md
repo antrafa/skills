@@ -12,7 +12,7 @@ Inspired by cognitive science and agent-memory research (such as Mem-α and Engr
 
 ---
 
-## 🧠 Core Capabilities
+## Core Capabilities
 
 - **Atomic Knowledge Base**: Information is strictly captured as concise, trackable bullets. No rambling paragraphs.
 - **Core Memory Anchoring**: On-demand intent anchors (`core-memory.md` for global context, `core-memory-{project}.md` for project-specific context) ground the agent in your overarching objective.
@@ -24,11 +24,14 @@ Inspired by cognitive science and agent-memory research (such as Mem-α and Engr
 - **Cadence-Insensitive Decay**: Fading is anchored on a `decayed_at` timestamp, so grooming daily and grooming weekly converge on the same result. Maintenance frequency never decides what the vault forgets.
 - **Deterministic Bookkeeping**: Salience math, index updates, decay and integrity checks run in `scripts/vault.py`. The agent spends its judgment on what to remember and how it connects — not on hand-editing YAML across a dozen files.
 - **Schema Synthesis**: The agent can synthesize multiple scattered entries into unified, abstract pattern schemas.
-- **Validity Gate**: The system actively refuses to store trivial or obvious information unless explicitly instructed.
-- **Health Monitoring**: A status command reports vault health, warns about entries approaching the archive threshold, and detects orphans and broken links.
+- **Curation**: Remember's first step judges whether an entry will still matter in a month, and pushes back on trivial or reconstructible information unless explicitly instructed.
+- **Health Monitoring**: A status command reports vault health, warns about entries approaching the archive threshold, detects orphans and broken links, and shows the outcome of the last sync, so a failing timer does not go unnoticed.
+- **Accent-Insensitive Search**: `decisao` finds `decisão`, and terms of three characters or fewer match whole words only.
+- **Secret Check**: `write` refuses an entry that looks like it carries a private key, a cloud or API token, a JWT or a `password=` assignment, and sync never pushes one that was not explicitly accepted. `vault.py secrets` finds what slipped in through a hand edit.
+- **Versioned Format**: The vault records its format in `.mentat-format`. A vault newer than the skill refuses to be changed until the skill is updated, and `vault.py migrate` brings an older one up.
 - **Reversible Fading**: Archived entries stay searchable on demand (`search --include-archived`) and come back with `restore`, re-indexed and at full salience.
 
-## 📂 Vault Architecture
+## Vault Architecture
 
 Everything is stored in a flat directory structure at `~/.mentat/` that opens natively as an **Obsidian** vault:
 
@@ -45,26 +48,29 @@ Everything is stored in a flat directory structure at `~/.mentat/` that opens na
 └── archive/                    ← Faded transient memories (recoverable)
 ```
 
-## 🚀 Installation
+## Installation
 
 Mentat works with CLI-based AI agents like **Claude Code**, **Codex**, **Antigravity** or **OpenCode**, and one vault serves all of them.
 
 ### 1. Clone
 
 ```bash
-git clone <this repository> ~/workspace/skills   # anywhere you like
+git clone https://github.com/antrafa/skills.git ~/workspace/skills   # anywhere you like
 ```
+
+Or install just this skill with `npx skills add antrafa/skills --skill mentat`, then run setup from wherever it landed.
 
 ### 2. Run setup
 
 Ask any agent for `/mentat setup`, or run it yourself — preview first:
 
 ```bash
-python3 /path/to/mentat/scripts/setup.py --dry-run
-python3 /path/to/mentat/scripts/setup.py                 # this machine only
-python3 /path/to/mentat/scripts/setup.py --remote git@github.com:you/mentat-memory.git
-python3 /path/to/mentat/scripts/setup.py --agents claude,codex   # main memory only for these
-python3 /path/to/mentat/scripts/setup.py --uninstall             # back out, vault kept
+python3 ~/workspace/skills/mentat/scripts/setup.py --dry-run
+python3 ~/workspace/skills/mentat/scripts/setup.py                 # this machine only
+python3 ~/workspace/skills/mentat/scripts/setup.py --remote git@github.com:you/mentat-memory.git
+python3 ~/workspace/skills/mentat/scripts/setup.py --agents claude,codex   # main memory only for these
+python3 ~/workspace/skills/mentat/scripts/setup.py --hooks                 # Claude Code only, opt-in
+python3 ~/workspace/skills/mentat/scripts/setup.py --uninstall             # back out, vault kept
 ```
 
 Mentat as the **main** memory is opt-in per agent. `--agents` (default `all`; also `none`, or any of `claude,codex,antigravity,opencode`) picks which agents get the pointer block and have their own memory absorbed; the others keep their own memory and can still consult the skill. Through `/mentat setup` the agent asks this before showing the plan.
@@ -73,15 +79,20 @@ Setup is idempotent — re-run it whenever, it only fixes what drifted. It:
 
 - creates or repairs the vault at `~/.mentat` (or clones it from `--remote`);
 - adds a short pointer block to the global instructions of every chosen agent (`~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`, `~/.gemini/GEMINI.md`, `~/.config/opencode/AGENTS.md`), between `<!-- mentat:start -->` markers — around 100 tokens per agent, nothing else is loaded up front;
-- links the skill into each agent's skills directory where it is missing or broken;
+- links the skill into each agent's skills directory (and `~/.agents/skills`) where it is missing or broken, and notes when a location holds a copy that differs from this one, without replacing it;
 - with a remote, installs the merge rules and a timer (systemd on Linux, launchd on macOS) that syncs every 30 minutes;
+- with `--hooks`, registers two hooks in `~/.claude/settings.json` (see below);
 - lists what each chosen agent remembered on its own, so the agent can absorb it into the vault with your approval.
 
-`--uninstall` removes the pointer blocks, restores each `MEMORY.md` the absorb step redirected (from its `MEMORY.md.pre-mentat` copy) and removes the timer; the vault, its repository and the skill links stay. Combine with `--agents` to back out only some agents.
+**Hooks** are opt-in and exist for Claude Code only. Without `--hooks` nothing is installed. One is a guard that refuses creating files by hand in `entries/` or `archive/` and any direct write to `maps/`, `daily/` or `index.md`, which only `vault.py` should touch; editing an existing entry's body stays allowed. The other is a reminder that, at most once per session and only after real work with nothing saved, has the agent check whether something is worth remembering and propose it to you before saving.
+
+**Windows**: the lock works through `msvcrt` and the sync timer through Task Scheduler (`MentatSync`). Neither has been tested on a real Windows machine.
+
+`--uninstall` removes the pointer blocks, restores each `MEMORY.md` the absorb step redirected (from its `MEMORY.md.pre-mentat` copy), removes the hooks and removes the timer; the vault, its repository and the skill links stay. Combine with `--agents` to back out only some agents.
 
 `init-vault.sh` still exists for a bare vault without any of the above; it is idempotent and repairs a partial vault.
 
-## 🔄 Sharing the vault across machines
+## Sharing the vault across machines
 
 Sync is optional. Without a git repository in `~/.mentat`, the vault is a single-machine memory and `sync` says so and changes nothing.
 
@@ -94,6 +105,8 @@ With one, point every machine at the same **private** repository (`setup.py --re
 | An entry body, `profile.md` or `core-memory.md` | Sync stops and lists the files; the agent proposes the merged text and asks |
 
 The merge driver is defined per machine in `.git/config` (git never versions it), which is why each new machine runs setup instead of a bare `git clone`.
+
+Independently of `sync-topics`, an entry with a possible secret that was not marked `secret_ok: true` is never pushed: it stays on the machine and sync prints `kept local, possible secret: <slug>`. `profile.md` and `core-memory*.md` are only reported by `vault.py secrets`; sync does not block them.
 
 ### Syncing only some topics
 
@@ -109,7 +122,7 @@ estudos
 
 `profile.md` and `core-memory.md` have no tags, so they sync unless a `!` line names them. `vault.py topics` previews the split before anything moves. A local entry stays whole on its own machine, but its file, index bullets and links never reach the remote, and a pre-commit hook refuses any commit that would carry one. Files already pushed stay in the repository history until you rewrite it. That is a separate, destructive step, described in [SYNC.md](references/SYNC.md#choosing-what-syncs).
 
-## 🛠 Usage & Commands
+## Usage & Commands
 
 Trigger the skill with `/mentat` followed by your prompt. The skill also engages on its own when you lean on something from an earlier session ("what was that CORS fix?").
 
@@ -121,12 +134,12 @@ Trigger the skill with `/mentat` followed by your prompt. The skill also engages
 
 | Command | Action | Description |
 |---------|--------|-------------|
-| `/mentat [text]` | **Remember** | Curates the input via the Validity Gate. If valid, saves as an atomic entry, threads `[[wiki-links]]`, dedup-checks, and indexes it into its MOC, the daily note and the dashboard. |
+| `/mentat [text]` | **Remember** | Curates the input first. If it is worth keeping, saves as an atomic entry, threads `[[wiki-links]]`, dedup-checks, and indexes it into its MOC, the daily note and the dashboard. |
 | `/mentat [query]` | **Recall** | Weighted search across slugs, frontmatter and bodies, with the MOCs as the semantic fallback. Follows threads. Reconsolidates the entries that actually helped. |
 | `/mentat load [project]` | **Load** | Reads `core-memory.md` (or `core-memory-{project}.md`) to ground the agent in context. |
 | `/mentat profile` | **Profile** | Builds or views the user's identity profile. First time: conversational interview. After: shows current profile, allows updates. |
 | `/mentat review [N]` | **Review** | Recent vault activity from the last N days (default: 7), with counts. |
-| `/mentat status` | **Status** | Health dashboard — entry counts, disk size, fade warnings, orphans, broken links. |
+| `/mentat status` | **Status** | Health dashboard — entry counts, disk size, fade warnings, orphans, broken links, possible secrets, vault format. |
 | `/mentat amend [query]` | **Amend** | Finds and updates an existing entry. Reconsolidates salience. |
 
 ### Maintenance Commands
@@ -136,14 +149,20 @@ Trigger the skill with `/mentat` followed by your prompt. The skill also engages
 | `/mentat consolidate` | **Consolidate** | Analyzes scattered entries and synthesizes them into a unified **Schema**. |
 | `/mentat groom` | **Groom** | Applies exponential decay to idle transient entries and archives the spent ones. Permanent types are immune. |
 | `/mentat restore [query]` | **Restore** | Brings an archived entry back into the working set, re-indexed and at full salience. |
-| `/mentat audit` | **Audit** | Validates integrity: orphans, broken links, stale references, unparseable frontmatter. |
+| `/mentat audit` | **Audit** | Validates integrity: orphans, broken links, stale references, unparseable frontmatter, possible secrets. |
 | `/mentat merge` | **Merge** | Combines two redundant entries, preserving all links and metadata. |
 | `/mentat split [query]` | **Split** | Divides a multi-topic entry into separate atomic entries. |
+| `/mentat archive [slug]` | **Archive** | Moves one entry out of the working set by hand, reversible with Restore. |
+| `/mentat supersede` | **Supersede** | Marks an entry as replaced by a newer one; it stays as history and recall flags it `[superseded]`. |
 | `/mentat forget [query]` | **Forget** | Permanently deletes an entry after confirmation. Cleans up all references. |
+| `/mentat secrets` | **Secrets** | Lists entries that carry a possible secret, then asks you per entry: redact, accept or forget. |
+| `/mentat migrate` | **Migrate** | Brings a vault in an older format up to the one the skill writes. |
 | `/mentat export` | **Export** | Creates a `.zip` backup of the entire vault. |
 | `/mentat import [path]` | **Import** | Restores from a backup. Supports replace or merge strategies. |
 | `/mentat setup` | **Setup** | Wires the vault into every installed agent, optionally shares it through git, and absorbs what agents remembered on their own. |
 | `/mentat sync` | **Sync** | Commits, merges and pushes the vault when it has a remote; does nothing otherwise. |
+| `/mentat topics` | **Topics** | Previews which entries `sync-topics` lets leave the machine. |
+| `/mentat uninstall` | **Uninstall** | Backs Mentat out as the main memory of every agent, or only some; the vault stays. |
 
 ### Examples
 
@@ -156,7 +175,7 @@ Trigger the skill with `/mentat` followed by your prompt. The skill also engages
 - **Checking vault health:**
   `> /mentat status`
 
-## ⚙️ The `vault.py` CLI
+## The `vault.py` CLI
 
 The skill delegates every deterministic operation to one dependency-free script. It is usable directly:
 
@@ -174,9 +193,16 @@ scripts/vault.py relate --slug nginx-strips-cors-header \
 scripts/vault.py tags                               # the vocabulary already in use
 scripts/vault.py reindex --slug nginx-strips-cors-header \
   --summary "Nginx dropped CORS headers on 502 and 504"  # summary → MOC, daily, index
+scripts/vault.py archive old-note                   # out of the working set, reversible
+scripts/vault.py supersede --slug old-choice --by new-choice   # keep as history
+scripts/vault.py relink --from dup-entry --to kept-entry       # repoint links, then forget the source
+scripts/vault.py forget dup-entry --yes             # permanent; without --yes it only shows
 scripts/vault.py groom --dry-run                    # preview the fade
-scripts/vault.py stats --json                       # health, machine-readable
+scripts/vault.py stats --json                       # health and last sync, machine-readable
 scripts/vault.py audit --fix                        # repair bookkeeping damage
+scripts/vault.py secrets                            # entries with a possible secret (--json too)
+scripts/vault.py migrate --dry-run                  # pending format migrations; without the flag, run them
+scripts/vault.py --version                          # skill version and vault format
 scripts/vault.py sync                               # share through git, if configured
 scripts/vault.py topics                             # which entries sync-topics lets leave
 scripts/vault.py --selfcheck                        # verify decay and index editing
@@ -184,7 +210,7 @@ scripts/vault.py --selfcheck                        # verify decay and index edi
 
 Every tunable — decay rate, archive threshold, starting salience, index cap — is defined once at the top of that file, so documentation and behavior cannot drift apart. Set `MENTAT_VAULT` to point the CLI at a vault other than `~/.mentat`.
 
-## 🔮 Obsidian Integration
+## Obsidian Integration
 
 Mentat is designed to be a first-class citizen in [Obsidian](https://obsidian.md/).
 
@@ -199,6 +225,14 @@ Mentat is designed to be a first-class citizen in [Obsidian](https://obsidian.md
 
 > **Tag note:** frontmatter tags are written as bare paths (`type/bug`), never with a leading `#`. A `#` inside a YAML flow sequence is a comment indicator, which breaks the whole frontmatter block and drops the entry from every Obsidian tag query. The `#` form is only for inline tags and search queries like `tag:#type/bug`.
 
-## 📄 License
+## Limits
+
+- **Search is lexical.** It folds accents but does no semantic matching, so synonyms depend on the agent expanding the query.
+- **Hooks exist for Claude Code only.** Other agents rely on the pointer block and on the skill's own instructions.
+- **Windows support is untested.** The lock and the sync timer are written for it, but have not run on a real Windows machine.
+- **The secret check is pattern-based.** It misses what it has no pattern for, and it can flag what is harmless; it is a safety net, not a guarantee.
+- **No measured recall advantage on a small vault.** On a 40-entry synthetic vault, an agent with the skill and an agent with plain `grep` both answered 27 of 30 questions (one model, one run; see `evals/mentat/recall_bench/` in the repository). What the skill adds there is the bookkeeping — capture, indexes, fading, sync — not better answers; a large-vault run has not been done.
+
+## License
 
 Distributed under the MIT License. See `LICENSE` for more information.
