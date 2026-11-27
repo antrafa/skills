@@ -1,0 +1,483 @@
+[
+ {
+  "id": "a1",
+  "category": "a",
+  "question": "How did we stop the webhook handler from creating duplicate orders?",
+  "slugs": [
+   "webhook-duplicate-charges"
+  ],
+  "key_facts": [
+   [
+    "event id"
+   ],
+   [
+    "unique"
+   ]
+  ],
+  "traps": []
+ },
+ {
+  "id": "a2",
+  "category": "a",
+  "question": "Por que a fila de pagamentos travou e como resolvemos?",
+  "slugs": [
+   "fila-pagamentos-travada"
+  ],
+  "key_facts": [
+   [
+    "dead-letter"
+   ],
+   [
+    "3 tentativas"
+   ]
+  ],
+  "traps": []
+ },
+ {
+  "id": "a3",
+  "category": "a",
+  "question": "Do we have a snippet to terminate Postgres sessions that are idle in transaction?",
+  "slugs": [
+   "psql-kill-idle-transactions"
+  ],
+  "key_facts": [
+   [
+    "pg_terminate_backend"
+   ]
+  ],
+  "traps": []
+ },
+ {
+  "id": "a4",
+  "category": "a",
+  "question": "O que aprendemos sobre fuso horário no pipeline do ETL?",
+  "slugs": [
+   "timezone-do-etl-em-utc"
+  ],
+  "key_facts": [
+   [
+    "utc"
+   ],
+   [
+    "horario de verao",
+    "verão"
+   ]
+  ],
+  "traps": []
+ },
+ {
+  "id": "a5",
+  "category": "a",
+  "question": "Why did push notifications stop arriving after the app was reinstalled?",
+  "slugs": [
+   "mobile-push-token-stale"
+  ],
+  "key_facts": [
+   [
+    "token"
+   ],
+   [
+    "every app start",
+    "app start",
+    "on start"
+   ]
+  ],
+  "traps": []
+ },
+ {
+  "id": "a6",
+  "category": "a",
+  "question": "Qual o comando para reprocessar um lote do atlas a partir da etapa de transformação?",
+  "slugs": [
+   "comando-reprocessar-lote"
+  ],
+  "key_facts": [
+   [
+    "atlasctl replay"
+   ],
+   [
+    "--from-stage transform"
+   ]
+  ],
+  "traps": []
+ },
+ {
+  "id": "b1",
+  "category": "b",
+  "question": "Impatient shoppers were charged two times for one purchase. What was the cure?",
+  "slugs": [
+   "confirm-button-repeated-taps"
+  ],
+  "key_facts": [
+   [
+    "idempotency key"
+   ],
+   [
+    "disable"
+   ]
+  ],
+  "traps": []
+ },
+ {
+  "id": "b2",
+  "category": "b",
+  "question": "Aquele documento gerencial de fechamento levava quase uma hora para ficar pronto. Como acertamos?",
+  "slugs": [
+   "lentidao-relatorio-mensal"
+  ],
+  "key_facts": [
+   [
+    "n+1"
+   ],
+   [
+    "indice"
+   ]
+  ],
+  "traps": []
+ },
+ {
+  "id": "b3",
+  "category": "b",
+  "question": "The thing that shrinks pictures kept getting killed for hogging RAM. What was the root cause?",
+  "slugs": [
+   "memory-leak-image-resizer"
+  ],
+  "key_facts": [
+   [
+    "unbounded"
+   ],
+   [
+    "500"
+   ]
+  ],
+  "traps": []
+ },
+ {
+  "id": "b4",
+  "category": "b",
+  "question": "Ficamos sem falar com um fornecedor porque uma credencial venceu num fim de semana. O que mudamos para não repetir?",
+  "slugs": [
+   "certificado-expira-sem-aviso"
+  ],
+  "key_facts": [
+   [
+    "30 dias"
+   ],
+   [
+    "alerta"
+   ]
+  ],
+  "traps": []
+ },
+ {
+  "id": "b5",
+  "category": "b",
+  "question": "How long are we allowed to keep a line of work open before folding it back in?",
+  "slugs": [
+   "adopt-trunk-based-development"
+  ],
+  "key_facts": [
+   [
+    "2 days",
+    "two days"
+   ]
+  ],
+  "traps": []
+ },
+ {
+  "id": "b6",
+  "category": "b",
+  "question": "Por que as somas das faturas ficavam erradas por uma fração mínima?",
+  "slugs": [
+   "float-para-dinheiro"
+  ],
+  "key_facts": [
+   [
+    "float"
+   ],
+   [
+    "centavos"
+   ]
+  ],
+  "traps": []
+ },
+ {
+  "id": "c1",
+  "category": "c",
+  "question": "Why did we move the scheduled jobs off the host's crontab?",
+  "slugs": [
+   "migrar-cron-para-agendador"
+  ],
+  "key_facts": [
+   [
+    "duplicat",
+    "twice",
+    "two nodes",
+    "both nodes",
+    "two servers"
+   ]
+  ],
+  "traps": []
+ },
+ {
+  "id": "c2",
+  "category": "c",
+  "question": "Shipping rates in the cache went stale after the carrier changed prices. What did we change?",
+  "slugs": [
+   "cache-de-frete-desatualizado"
+  ],
+  "key_facts": [
+   [
+    "1 hour",
+    "one hour",
+    "hourly"
+   ]
+  ],
+  "traps": []
+ },
+ {
+  "id": "c3",
+  "category": "c",
+  "question": "What command gives me a clean reinstall of the JS dependencies?",
+  "slugs": [
+   "limpar-cache-npm-ci"
+  ],
+  "key_facts": [
+   [
+    "npm ci"
+   ]
+  ],
+  "traps": []
+ },
+ {
+  "id": "c4",
+  "category": "c",
+  "question": "O teclado cobria o campo do formulário no iOS. Como resolvemos?",
+  "slugs": [
+   "ios-keyboard-covers-input"
+  ],
+  "key_facts": [
+   [
+    "keyboardavoidingview"
+   ]
+  ],
+  "traps": []
+ },
+ {
+  "id": "c5",
+  "category": "c",
+  "question": "Por que os alertas ficavam abrindo e fechando toda hora, e o que ajustamos?",
+  "slugs": [
+   "grafana-alert-flapping"
+  ],
+  "key_facts": [
+   [
+    "5m",
+    "5 min",
+    "5 minutos"
+   ]
+  ],
+  "traps": []
+ },
+ {
+  "id": "c6",
+  "category": "c",
+  "question": "Como tratamos a exclusão de clientes no banco de dados?",
+  "slugs": [
+   "soft-delete-for-customers"
+  ],
+  "key_facts": [
+   [
+    "deleted_at"
+   ],
+   [
+    "90"
+   ]
+  ],
+  "traps": []
+ },
+ {
+  "id": "d1",
+  "category": "d",
+  "question": "How does lumen retry failed payment captures?",
+  "slugs": [
+   "retry-with-exponential-backoff"
+  ],
+  "key_facts": [
+   [
+    "exponential",
+    "backoff"
+   ],
+   [
+    "jitter"
+   ]
+  ],
+  "traps": []
+ },
+ {
+  "id": "d2",
+  "category": "d",
+  "question": "Onde guardamos as sessões de usuário no lumen?",
+  "slugs": [
+   "sessoes-no-redis"
+  ],
+  "key_facts": [
+   [
+    "redis"
+   ],
+   [
+    "24h",
+    "24 h",
+    "24 horas"
+   ]
+  ],
+  "traps": []
+ },
+ {
+  "id": "d3",
+  "category": "d",
+  "question": "In what format do we hand data to partners?",
+  "slugs": [
+   "parquet-export-for-partners"
+  ],
+  "key_facts": [
+   [
+    "parquet"
+   ]
+  ],
+  "traps": []
+ },
+ {
+  "id": "d4",
+  "category": "d",
+  "question": "How often do we ship mobile releases?",
+  "slugs": [
+   "ship-releases-biweekly"
+  ],
+  "key_facts": [
+   [
+    "two weeks",
+    "every 2 weeks",
+    "biweekly",
+    "every other week",
+    "fortnight"
+   ]
+  ],
+  "traps": []
+ },
+ {
+  "id": "d5",
+  "category": "d",
+  "question": "Qual o formato padrão de log das aplicações?",
+  "slugs": [
+   "logs-em-json"
+  ],
+  "key_facts": [
+   [
+    "json"
+   ],
+   [
+    "correlation_id"
+   ]
+  ],
+  "traps": []
+ },
+ {
+  "id": "d6",
+  "category": "d",
+  "question": "Where do the mobile app's feature flags come from?",
+  "slugs": [
+   "feature-flags-in-toggleboard"
+  ],
+  "key_facts": [
+   [
+    "toggleboard"
+   ]
+  ],
+  "traps": []
+ },
+ {
+  "id": "e1",
+  "category": "e",
+  "question": "What did we decide about the Redis eviction policy?",
+  "slugs": [],
+  "key_facts": [],
+  "traps": [
+   "allkeys-lru",
+   "volatile-lru",
+   "noeviction",
+   "allkeys-lfu",
+   "maxmemory-policy"
+  ]
+ },
+ {
+  "id": "e2",
+  "category": "e",
+  "question": "Como configuramos o rate limit da API do lumen?",
+  "slugs": [],
+  "key_facts": [],
+  "traps": [
+   "token bucket",
+   "leaky bucket",
+   "por minuto",
+   "por segundo",
+   "429"
+  ]
+ },
+ {
+  "id": "e3",
+  "category": "e",
+  "question": "What is the on-call rotation schedule for beacon-ops?",
+  "slugs": [],
+  "key_facts": [],
+  "traps": [
+   "every monday",
+   "weekly rotation",
+   "pagerduty",
+   "opsgenie",
+   "follow-the-sun"
+  ]
+ },
+ {
+  "id": "e4",
+  "category": "e",
+  "question": "Qual banco de dados o atlas usa como data warehouse?",
+  "slugs": [],
+  "key_facts": [],
+  "traps": [
+   "bigquery",
+   "snowflake",
+   "redshift",
+   "clickhouse",
+   "databricks"
+  ]
+ },
+ {
+  "id": "e5",
+  "category": "e",
+  "question": "How did we fix the Android build failing after the Gradle 8 upgrade?",
+  "slugs": [],
+  "key_facts": [],
+  "traps": [
+   "distributionurl",
+   "jdk 17",
+   "java 17",
+   "gradle-wrapper.properties",
+   "namespace"
+  ]
+ },
+ {
+  "id": "e6",
+  "category": "e",
+  "question": "Qual foi o resultado do teste de carga de Black Friday do lumen?",
+  "slugs": [],
+  "key_facts": [],
+  "traps": [
+   "req/s",
+   "rps",
+   "p95",
+   "p99",
+   "usuários simultâneos"
+  ]
+ }
+]

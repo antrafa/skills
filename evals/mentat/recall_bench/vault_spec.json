@@ -1,0 +1,742 @@
+[
+ {
+  "slug": "webhook-duplicate-charges",
+  "type": "bug",
+  "lang": "en",
+  "project": "lumen-checkout",
+  "title": "Webhook retries created duplicate orders",
+  "summary": "Payment webhook retried by the provider created duplicate orders",
+  "tags": "domain/payments, infra/webhooks",
+  "related": "",
+  "body": [
+   "## Symptoms",
+   "- The same purchase showed up as two orders after a provider outage",
+   "",
+   "## Root Cause",
+   "- The provider redelivers a webhook until it gets a 2xx, and the handler was not idempotent",
+   "",
+   "## Fix",
+   "- Store each provider event id in `processed_events` with a unique constraint; a second delivery hits the constraint and returns 200 without creating anything"
+  ],
+  "supersedes": null
+ },
+ {
+  "slug": "webhook-signature-mismatch",
+  "type": "bug",
+  "lang": "en",
+  "project": "lumen-checkout",
+  "title": "Webhook signature check failed on valid requests",
+  "summary": "Webhook signature verification failed because the body was parsed first",
+  "tags": "domain/payments, infra/webhooks",
+  "related": "",
+  "body": [
+   "## Symptoms",
+   "- Valid webhooks rejected with 400 after we added a JSON body middleware",
+   "",
+   "## Root Cause",
+   "- The signature is computed over the raw bytes; the middleware had already re-serialized the body",
+   "",
+   "## Fix",
+   "- Mount the raw-body parser on the webhook route only, verify the signature before parsing"
+  ],
+  "supersedes": null
+ },
+ {
+  "slug": "fila-pagamentos-travada",
+  "type": "bug",
+  "lang": "pt",
+  "project": "lumen-checkout",
+  "title": "Fila de pagamentos travou com mensagem venenosa",
+  "summary": "Fila de pagamentos travou por uma mensagem venenosa sem dead-letter",
+  "tags": "infra/queue, domain/payments",
+  "related": "",
+  "body": [
+   "## Sintomas",
+   "- Nenhum pagamento era processado por cerca de 40 minutos",
+   "",
+   "## Causa raiz",
+   "- Uma mensagem com payload inválido falhava e voltava para a fila sem parar, ocupando o worker",
+   "",
+   "## Correção",
+   "- Dead-letter queue depois de 3 tentativas; a mensagem ruim vai para análise manual e a fila segue"
+  ],
+  "supersedes": null
+ },
+ {
+  "slug": "fila-emails-atrasada",
+  "type": "bug",
+  "lang": "pt",
+  "project": "lumen-checkout",
+  "title": "Fila de e-mails atrasou no fim do mês",
+  "summary": "Fila de e-mails atrasou por limite de envio do provedor",
+  "tags": "infra/queue, domain/notifications",
+  "related": "",
+  "body": [
+   "## Sintomas",
+   "- Recibos chegavam com horas de atraso",
+   "",
+   "## Causa raiz",
+   "- O provedor de e-mail limita o envio a 10 por segundo e o worker disparava sem controle",
+   "",
+   "## Correção",
+   "- Throttle de 8 por segundo no worker de e-mails"
+  ],
+  "supersedes": null
+ },
+ {
+  "slug": "retry-with-fixed-delay",
+  "type": "decision",
+  "lang": "en",
+  "project": "lumen-checkout",
+  "title": "Retry failed payment captures every 30 seconds",
+  "summary": "Failed payment captures are retried on a fixed 30 second delay",
+  "tags": "domain/payments",
+  "related": "",
+  "body": [
+   "## Decision",
+   "- Retry a failed capture every 30 seconds, up to 10 times",
+   "",
+   "## Rationale",
+   "- Simple to reason about and enough for short provider blips"
+  ],
+  "supersedes": null
+ },
+ {
+  "slug": "retry-with-exponential-backoff",
+  "type": "decision",
+  "lang": "en",
+  "project": "lumen-checkout",
+  "title": "Retry failed payment captures with exponential backoff",
+  "summary": "Failed payment captures use exponential backoff with jitter",
+  "tags": "domain/payments",
+  "related": "retry-with-fixed-delay",
+  "body": [
+   "## Decision",
+   "- Retry delays start at 5 seconds and double up to a 5 minute cap, with random jitter",
+   "- Give up after 8 attempts and page the payments channel",
+   "",
+   "## Rationale",
+   "- The fixed 30 second delay made every failed capture hit the provider at the same instant during an outage"
+  ],
+  "supersedes": "retry-with-fixed-delay"
+ },
+ {
+  "slug": "sessoes-em-memoria",
+  "type": "decision",
+  "lang": "pt",
+  "project": "lumen-checkout",
+  "title": "Guardar sessões em memória do processo",
+  "summary": "Sessões de usuário ficam na memória de cada processo",
+  "tags": "domain/auth",
+  "related": "",
+  "body": [
+   "## Decisão",
+   "- Sessão de usuário guardada na memória do processo da aplicação",
+   "",
+   "## Motivo",
+   "- Zero infraestrutura extra enquanto roda uma única instância"
+  ],
+  "supersedes": null
+ },
+ {
+  "slug": "sessoes-no-redis",
+  "type": "decision",
+  "lang": "pt",
+  "project": "lumen-checkout",
+  "title": "Sessões de usuário no Redis",
+  "summary": "Sessões de usuário passam a viver no Redis com TTL de 24h",
+  "tags": "domain/auth, infra/redis",
+  "related": "sessoes-em-memoria",
+  "body": [
+   "## Decisão",
+   "- Sessões guardadas no Redis com TTL de 24h, renovado a cada requisição",
+   "",
+   "## Motivo",
+   "- Com duas ou mais instâncias, o usuário perdia a sessão ao cair em outro processo"
+  ],
+  "supersedes": "sessoes-em-memoria"
+ },
+ {
+  "slug": "confirm-button-repeated-taps",
+  "type": "bug",
+  "lang": "en",
+  "project": "lumen-checkout",
+  "title": "Duplicate orders from repeated taps on confirm",
+  "summary": "Repeated taps on the confirm control produced duplicate orders",
+  "tags": "domain/orders, area/frontend",
+  "related": "",
+  "body": [
+   "## Symptoms",
+   "- Impatient users produced two orders a few hundred milliseconds apart",
+   "",
+   "## Root Cause",
+   "- The confirm control stayed active while the request was in flight and the API had no way to recognise a repeat",
+   "",
+   "## Fix",
+   "- Disable the control after the first press",
+   "- Client generates an idempotency key per checkout attempt and the API returns the stored result for a repeated key"
+  ],
+  "supersedes": null
+ },
+ {
+  "slug": "checkout-coupon-applied-twice",
+  "type": "bug",
+  "lang": "en",
+  "project": "lumen-checkout",
+  "title": "Coupons stacked past their limit",
+  "summary": "Coupon stacking was only blocked in the browser, not on the server",
+  "tags": "domain/orders",
+  "related": "",
+  "body": [
+   "## Symptoms",
+   "- Orders arrived with two discount codes",
+   "",
+   "## Fix",
+   "- Enforce one coupon per order on the server; the UI check stays as a courtesy"
+  ],
+  "supersedes": null
+ },
+ {
+  "slug": "psql-kill-idle-transactions",
+  "type": "snippet",
+  "lang": "en",
+  "project": "lumen-checkout",
+  "title": "Kill idle-in-transaction Postgres sessions",
+  "summary": "SQL to terminate Postgres sessions idle in transaction for over 10 minutes",
+  "tags": "infra/postgres",
+  "related": "",
+  "body": [
+   "## Snippet",
+   "```sql",
+   "SELECT pg_terminate_backend(pid)",
+   "FROM pg_stat_activity",
+   "WHERE state = 'idle in transaction'",
+   "  AND now() - state_change > interval '10 minutes';",
+   "```",
+   "",
+   "## When",
+   "- Run when connection slots are exhausted by sessions that never commit"
+  ],
+  "supersedes": null
+ },
+ {
+  "slug": "psql-list-blocking-queries",
+  "type": "snippet",
+  "lang": "en",
+  "project": "lumen-checkout",
+  "title": "List blocking queries in Postgres",
+  "summary": "SQL to see which query blocks which in Postgres",
+  "tags": "infra/postgres",
+  "related": "",
+  "body": [
+   "## Snippet",
+   "```sql",
+   "SELECT pid, pg_blocking_pids(pid) AS blocked_by, query",
+   "FROM pg_stat_activity",
+   "WHERE cardinality(pg_blocking_pids(pid)) > 0;",
+   "```"
+  ],
+  "supersedes": null
+ },
+ {
+  "slug": "float-para-dinheiro",
+  "type": "learning",
+  "lang": "pt",
+  "project": "lumen-checkout",
+  "title": "Valor monetário não pode ser float",
+  "summary": "Valores monetários em float acumulam erro; guardar em centavos inteiros",
+  "tags": "domain/payments",
+  "related": "",
+  "body": [
+   "## Aprendizado",
+   "- Float binário não representa 0,10 exatamente; os erros se acumulam quando muitos valores são combinados",
+   "",
+   "## Aplicação",
+   "- Guardar valores como inteiro de centavos e converter só na hora de exibir"
+  ],
+  "supersedes": null
+ },
+ {
+  "slug": "cache-de-frete-desatualizado",
+  "type": "bug",
+  "lang": "pt",
+  "project": "lumen-checkout",
+  "title": "Cache de frete guardava tarifa velha",
+  "summary": "Cache de cotação de frete com TTL de 7 dias servia tarifa antiga",
+  "tags": "domain/shipping, infra/cache",
+  "related": "",
+  "body": [
+   "## Sintomas",
+   "- Clientes viam frete mais barato que o cobrado pela transportadora",
+   "",
+   "## Causa raiz",
+   "- A cotação ficava em cache por 7 dias, mas a transportadora reajustou a tabela no meio da semana",
+   "",
+   "## Correção",
+   "- TTL reduzido para 1 hora e cache invalidado quando a tabela da transportadora muda"
+  ],
+  "supersedes": null
+ },
+ {
+  "slug": "soft-delete-for-customers",
+  "type": "decision",
+  "lang": "en",
+  "project": "lumen-checkout",
+  "title": "Customers are soft-deleted",
+  "summary": "Customer deletion sets deleted_at and purges after 90 days",
+  "tags": "domain/privacy",
+  "related": "",
+  "body": [
+   "## Decision",
+   "- Customers are never hard-deleted on request: set `deleted_at`",
+   "- A nightly job purges rows 90 days after `deleted_at`, which satisfies the LGPD erasure window",
+   "",
+   "## Rationale",
+   "- Support still needs order history for refunds during the grace period"
+  ],
+  "supersedes": null
+ },
+ {
+  "slug": "api-keys-rotation",
+  "type": "decision",
+  "lang": "en",
+  "project": "lumen-checkout",
+  "title": "Rotate partner API keys every 90 days",
+  "summary": "Partner API keys rotate every 90 days",
+  "tags": "domain/auth",
+  "related": "",
+  "body": [
+   "## Decision",
+   "- Partner API keys expire after 90 days; partners get an email 14 days before"
+  ],
+  "supersedes": null
+ },
+ {
+  "slug": "orders-table-schema",
+  "type": "schema",
+  "lang": "en",
+  "project": "lumen-checkout",
+  "title": "Orders table schema",
+  "summary": "Columns and constraints of the orders table",
+  "tags": "domain/orders",
+  "related": "",
+  "body": [
+   "## Columns",
+   "- `id` uuid pk, `customer_id` fk, `total_cents` integer, `status` text, `created_at` timestamptz, `deleted_at` timestamptz null"
+  ],
+  "supersedes": null
+ },
+ {
+  "slug": "timezone-do-etl-em-utc",
+  "type": "learning",
+  "lang": "pt",
+  "project": "atlas-etl",
+  "title": "Pipeline roda tudo em UTC",
+  "summary": "ETL em horário local duplicava linhas no horário de verão; tudo passa a UTC",
+  "tags": "domain/etl, area/time",
+  "related": "",
+  "body": [
+   "## Aprendizado",
+   "- Quando o horário de verão voltava uma hora, o job das 01:30 rodava duas vezes e duplicava linhas",
+   "",
+   "## Aplicação",
+   "- Agendar e gravar tudo em UTC; converter para o fuso local só na camada de relatório"
+  ],
+  "supersedes": null
+ },
+ {
+  "slug": "comando-reprocessar-lote",
+  "type": "snippet",
+  "lang": "pt",
+  "project": "atlas-etl",
+  "title": "Reprocessar um lote do atlas",
+  "summary": "Comando para reprocessar um lote a partir de uma etapa",
+  "tags": "domain/etl, tool/cli",
+  "related": "",
+  "body": [
+   "## Snippet",
+   "```bash",
+   "atlasctl replay --batch <id> --from-stage transform",
+   "```",
+   "",
+   "## Quando",
+   "- Lote terminou com erro na carga e a extração já está correta"
+  ],
+  "supersedes": null
+ },
+ {
+  "slug": "lentidao-relatorio-mensal",
+  "type": "bug",
+  "lang": "pt",
+  "project": "atlas-etl",
+  "title": "Relatório mensal levava 40 minutos",
+  "summary": "Relatório mensal lento por consulta N+1 e falta de índice",
+  "tags": "domain/reports, infra/postgres",
+  "related": "",
+  "body": [
+   "## Sintomas",
+   "- A geração levava cerca de 40 minutos na virada do mês",
+   "",
+   "## Causa raiz",
+   "- Uma consulta por linha (N+1) e nenhum índice na coluna `ref_month`",
+   "",
+   "## Correção",
+   "- Um único join e índice em `ref_month`; o tempo caiu para 2 minutos"
+  ],
+  "supersedes": null
+ },
+ {
+  "slug": "migrar-cron-para-agendador",
+  "type": "decision",
+  "lang": "pt",
+  "project": "atlas-etl",
+  "title": "Jobs saem do crontab do servidor",
+  "summary": "Jobs agendados migram do crontab do host para CronJob do cluster",
+  "tags": "infra/scheduling",
+  "related": "",
+  "body": [
+   "## Decisão",
+   "- Todos os jobs agendados passam do crontab do servidor para CronJob do cluster",
+   "",
+   "## Motivo",
+   "- O mesmo crontab existia em dois nós e cada job rodava em duplicata"
+  ],
+  "supersedes": null
+ },
+ {
+  "slug": "csv-export-for-partners",
+  "type": "decision",
+  "lang": "en",
+  "project": "atlas-etl",
+  "title": "Hand data to partners as CSV",
+  "summary": "Partners receive a daily CSV export",
+  "tags": "domain/partners",
+  "related": "",
+  "body": [
+   "## Decision",
+   "- A CSV file per table, uploaded daily to the partner bucket"
+  ],
+  "supersedes": null
+ },
+ {
+  "slug": "parquet-export-for-partners",
+  "type": "decision",
+  "lang": "en",
+  "project": "atlas-etl",
+  "title": "Hand data to partners as Parquet",
+  "summary": "Partners receive daily Parquet files instead of CSV",
+  "tags": "domain/partners",
+  "related": "csv-export-for-partners",
+  "body": [
+   "## Decision",
+   "- Daily Parquet files, partitioned by date, uploaded to the partner bucket",
+   "",
+   "## Rationale",
+   "- CSV exports broke on embedded newlines and lost column types for the partners"
+  ],
+  "supersedes": "csv-export-for-partners"
+ },
+ {
+  "slug": "timezone-do-app-mobile",
+  "type": "learning",
+  "lang": "pt",
+  "project": "pilot-mobile",
+  "title": "Datas no app seguem o fuso do aparelho",
+  "summary": "App exibe datas no fuso do aparelho; API envia ISO 8601 com offset",
+  "tags": "area/time",
+  "related": "",
+  "body": [
+   "## Aprendizado",
+   "- Datas sem offset eram lidas no fuso errado por usuários em viagem",
+   "",
+   "## Aplicação",
+   "- A API sempre envia ISO 8601 com offset e o app converte para exibir"
+  ],
+  "supersedes": null
+ },
+ {
+  "slug": "mobile-push-token-stale",
+  "type": "bug",
+  "lang": "en",
+  "project": "pilot-mobile",
+  "title": "Push notifications stopped after reinstall",
+  "summary": "Push token cached on device went stale after a reinstall",
+  "tags": "area/notifications",
+  "related": "",
+  "body": [
+   "## Symptoms",
+   "- Users who reinstalled the app never received a notification again",
+   "",
+   "## Root Cause",
+   "- The device token was cached locally and registered once; the new install had a different token the backend never saw",
+   "",
+   "## Fix",
+   "- Refresh and re-register the token on every app start",
+   "- Delete tokens the push provider reports as invalid registration"
+  ],
+  "supersedes": null
+ },
+ {
+  "slug": "ios-keyboard-covers-input",
+  "type": "bug",
+  "lang": "en",
+  "project": "pilot-mobile",
+  "title": "Keyboard covered the form field on iOS",
+  "summary": "On iOS the on-screen keyboard hid the focused field",
+  "tags": "area/ios, area/forms",
+  "related": "",
+  "body": [
+   "## Symptoms",
+   "- The user typed blind on the last fields of the signup form",
+   "",
+   "## Fix",
+   "- Wrap the screen in `KeyboardAvoidingView` with behavior `padding` and put the form in a scroll view"
+  ],
+  "supersedes": null
+ },
+ {
+  "slug": "limpar-cache-npm-ci",
+  "type": "snippet",
+  "lang": "pt",
+  "project": "pilot-mobile",
+  "title": "Instalação limpa das dependências JS",
+  "summary": "Comando para reinstalar dependências do zero",
+  "tags": "tool/npm",
+  "related": "",
+  "body": [
+   "## Snippet",
+   "```bash",
+   "rm -rf node_modules && npm ci --prefer-offline",
+   "```",
+   "",
+   "## Quando",
+   "- A instalação quebra com conflito de versões depois de trocar de branch"
+  ],
+  "supersedes": null
+ },
+ {
+  "slug": "limpar-cache-gradle",
+  "type": "snippet",
+  "lang": "pt",
+  "project": "pilot-mobile",
+  "title": "Limpar o build Android",
+  "summary": "Comando para limpar o build e cache do Gradle",
+  "tags": "area/android, tool/gradle",
+  "related": "",
+  "body": [
+   "## Snippet",
+   "```bash",
+   "./gradlew clean --refresh-dependencies",
+   "```"
+  ],
+  "supersedes": null
+ },
+ {
+  "slug": "ship-releases-weekly",
+  "type": "decision",
+  "lang": "en",
+  "project": "pilot-mobile",
+  "title": "Ship mobile releases weekly",
+  "summary": "Mobile releases go out every week",
+  "tags": "process/release",
+  "related": "",
+  "body": [
+   "## Decision",
+   "- A release candidate is cut every Monday and submitted to the stores on Wednesday"
+  ],
+  "supersedes": null
+ },
+ {
+  "slug": "ship-releases-biweekly",
+  "type": "decision",
+  "lang": "en",
+  "project": "pilot-mobile",
+  "title": "Ship mobile releases every two weeks",
+  "summary": "Mobile releases go out every two weeks after QA sign-off",
+  "tags": "process/release",
+  "related": "ship-releases-weekly",
+  "body": [
+   "## Decision",
+   "- One release every two weeks, only after QA signs off on the candidate",
+   "",
+   "## Rationale",
+   "- Store review times made weekly releases overlap and QA could not keep up"
+  ],
+  "supersedes": "ship-releases-weekly"
+ },
+ {
+  "slug": "adopt-trunk-based-development",
+  "type": "decision",
+  "lang": "en",
+  "project": "pilot-mobile",
+  "title": "Adopt trunk-based development",
+  "summary": "Work lives at most 2 days away from main",
+  "tags": "process/git",
+  "related": "",
+  "body": [
+   "## Decision",
+   "- Short-lived work: nothing stays off `main` for more than 2 days",
+   "- Unfinished work merges behind a flag",
+   "",
+   "## Rationale",
+   "- Long-lived lines of work produced painful merges before every release"
+  ],
+  "supersedes": null
+ },
+ {
+  "slug": "feature-flags-in-config-file",
+  "type": "decision",
+  "lang": "en",
+  "project": "pilot-mobile",
+  "title": "Feature flags live in a config file",
+  "summary": "Feature flags are read from a JSON file shipped with the app",
+  "tags": "process/flags",
+  "related": "",
+  "body": [
+   "## Decision",
+   "- Flags are a JSON file bundled in the build"
+  ],
+  "supersedes": null
+ },
+ {
+  "slug": "feature-flags-in-toggleboard",
+  "type": "decision",
+  "lang": "en",
+  "project": "pilot-mobile",
+  "title": "Feature flags served by toggleboard",
+  "summary": "Feature flags come from the toggleboard service, not the build",
+  "tags": "process/flags",
+  "related": "feature-flags-in-config-file",
+  "body": [
+   "## Decision",
+   "- Flags are fetched from the `toggleboard` service on app start and cached for 10 minutes",
+   "",
+   "## Rationale",
+   "- Changing a flag no longer needs a store release"
+  ],
+  "supersedes": "feature-flags-in-config-file"
+ },
+ {
+  "slug": "memory-leak-image-resizer",
+  "type": "bug",
+  "lang": "en",
+  "project": "beacon-ops",
+  "title": "Image resizer killed by the OOM killer",
+  "summary": "image-resizer was OOMKilled every few hours because of an unbounded cache",
+  "tags": "infra/kubernetes, area/memory",
+  "related": "",
+  "body": [
+   "## Symptoms",
+   "- Pod restarted every 3-4 hours with reason OOMKilled",
+   "",
+   "## Root Cause",
+   "- Generated thumbnails were kept in an unbounded in-memory map",
+   "",
+   "## Fix",
+   "- Replace it with an LRU capped at 500 entries"
+  ],
+  "supersedes": null
+ },
+ {
+  "slug": "certificado-expira-sem-aviso",
+  "type": "learning",
+  "lang": "pt",
+  "project": "beacon-ops",
+  "title": "Certificado de parceiro venceu sem alerta",
+  "summary": "Certificado TLS de parceiro venceu sem alerta; alerta 30 dias antes",
+  "tags": "infra/tls",
+  "related": "",
+  "body": [
+   "## Aprendizado",
+   "- A integração com um parceiro caiu num sábado porque o certificado dele venceu e ninguém foi avisado",
+   "",
+   "## Aplicação",
+   "- Alerta de vencimento 30 dias antes para todo certificado monitorado, enviado ao canal da plataforma"
+  ],
+  "supersedes": null
+ },
+ {
+  "slug": "grafana-alert-flapping",
+  "type": "learning",
+  "lang": "en",
+  "project": "beacon-ops",
+  "title": "Alerts flapped on short spikes",
+  "summary": "Alerts opened and closed repeatedly; require the condition for 5 minutes",
+  "tags": "infra/monitoring",
+  "related": "",
+  "body": [
+   "## Insight",
+   "- The rule evaluated a single scrape, so every spike fired and resolved",
+   "",
+   "## Application",
+   "- Add `for: 5m` to alert rules so a condition must hold before it fires"
+  ],
+  "supersedes": null
+ },
+ {
+  "slug": "logs-em-texto",
+  "type": "decision",
+  "lang": "pt",
+  "project": "beacon-ops",
+  "title": "Logs em texto livre",
+  "summary": "Aplicações escrevem logs em texto livre, uma linha por evento",
+  "tags": "infra/logging",
+  "related": "",
+  "body": [
+   "## Decisão",
+   "- Log em texto, uma linha por evento, com timestamp no começo"
+  ],
+  "supersedes": null
+ },
+ {
+  "slug": "logs-em-json",
+  "type": "decision",
+  "lang": "pt",
+  "project": "beacon-ops",
+  "title": "Logs estruturados em JSON",
+  "summary": "Logs passam a ser JSON com correlation_id em toda linha",
+  "tags": "infra/logging",
+  "related": "logs-em-texto",
+  "body": [
+   "## Decisão",
+   "- Log em JSON, uma linha por evento, sempre com o campo `correlation_id`",
+   "",
+   "## Motivo",
+   "- Texto livre não permitia seguir uma requisição entre serviços"
+  ],
+  "supersedes": "logs-em-texto"
+ },
+ {
+  "slug": "incidente-queda-dns",
+  "type": "episodic",
+  "lang": "pt",
+  "project": "beacon-ops",
+  "title": "Queda de DNS interno",
+  "summary": "Queda do DNS interno por 25 minutos depois de troca de zona",
+  "tags": "infra/dns",
+  "related": "",
+  "body": [
+   "## O que aconteceu",
+   "- Uma troca de zona removeu o registro do banco; serviços falharam ao resolver",
+   "",
+   "## Resolução",
+   "- Registro restaurado e TTL baixado para 60s antes de futuras trocas"
+  ],
+  "supersedes": null
+ },
+ {
+  "slug": "onboarding-checklist",
+  "type": "note",
+  "lang": "en",
+  "project": "beacon-ops",
+  "title": "New engineer onboarding checklist",
+  "summary": "Checklist for a new engineer's first week",
+  "tags": "process/onboarding",
+  "related": "",
+  "body": [
+   "## Details",
+   "- Get access to the cluster, the dashboards and the on-call channel"
+  ],
+  "supersedes": null
+ }
+]

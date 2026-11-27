@@ -1,0 +1,5 @@
+# Raw model streams and run logs carry this machine's paths and installed
+# plugins. Only the grades are published.
+results/*/*
+!results/*/grades.md
+!results/*/grades.json
