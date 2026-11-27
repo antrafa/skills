@@ -195,7 +195,3 @@ First public release.
 
 ### Earlier history
 - Catalog of 11 personas, Dev Pipeline on top of Superpowers, MR evaluation in an isolated worktree, `digest`, `tour-project`, `project-analyser`, `local-app`, `skill` and `help`. See `git log` for the details.
-
-[Unreleased]: https://github.com/antrafa/alterego/compare/v2.0.0...HEAD
-[2.0.0]: https://github.com/antrafa/alterego/compare/v1.0.0...v2.0.0
-[1.0.0]: https://github.com/antrafa/alterego/releases/tag/v1.0.0

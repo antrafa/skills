@@ -8,7 +8,7 @@
   "plugins": [
     {
       "name": "alterego",
-      "source": "./",
+      "source": "./alterego",
       "description": "The developer's journey partner and cognitive clone.",
       "version": "3.3.0",
       "category": "productivity"

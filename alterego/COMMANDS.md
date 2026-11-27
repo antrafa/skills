@@ -764,7 +764,7 @@ delivery. Persisting the preference in the profile is a separate request.
 ## 16. Installation
 
 ```bash
-git clone https://github.com/antrafa/alterego.git ~/workspace/skills/alterego
+git clone https://github.com/antrafa/skills.git ~/workspace/skills
 SKILL_SRC=~/workspace/skills/alterego
 
 ln -s "$SKILL_SRC" ~/.claude/skills/alterego          # Claude Code

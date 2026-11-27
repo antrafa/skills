@@ -1,7 +1,7 @@
 # alterego
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![check-docs](https://github.com/antrafa/alterego/actions/workflows/check-docs.yml/badge.svg)](https://github.com/antrafa/alterego/actions/workflows/check-docs.yml)
+[![check-docs](https://github.com/antrafa/skills/actions/workflows/alterego-check-docs.yml/badge.svg)](https://github.com/antrafa/skills/actions/workflows/alterego-check-docs.yml)
 
 > **Summary.** `alterego` is an [Agent Skill](https://agentskills.io) for Claude Code, Codex and Antigravity that turns the agent into the developer's *alter ego*: a daily work partner and cognitive clone that plans the day, thinks through decisions, refines raw ideas into testable proposals, reviews code and merge requests, investigates incidents and executes tasks until the delivery is verified. It learns the developer's criteria from a profile (Mentat or a local file) and never commits, pushes or posts anywhere without an explicit "yes" for that action. Subcommands have English names.
 
@@ -25,14 +25,14 @@ is optional, and the skill degrades clearly when something is missing.
 ### Option A: plugin (Claude Code)
 
 ```
-/plugin marketplace add antrafa/alterego
+/plugin marketplace add antrafa/skills
 /plugin install alterego@antrafa
 ```
 
 ### Option B: clone and symlink (Claude Code, Codex, Antigravity)
 
 ```bash
-git clone https://github.com/antrafa/alterego.git ~/workspace/skills/alterego
+git clone https://github.com/antrafa/skills.git ~/workspace/skills
 SKILL_SRC=~/workspace/skills/alterego
 
 ln -s "$SKILL_SRC" ~/.claude/skills/alterego          # Claude Code
