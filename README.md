@@ -57,6 +57,12 @@ Every skill in this repository follows the same three rules:
 | [**lapida**](lapida/SKILL.md) | Refines a raw idea into a testable proposal in four phases (explore, challenge, refine, fit), using Jobs to Be Done, The Mom Test and assumption mapping. | "I have an idea: …" |
 | [**forja**](forja/SKILL.md) | Mentorship where you write all the code. Gated tracks (AI agents, Mastra, Vercel AI SDK) unlock each step only after proof of a real run. | `/forja` |
 
+### Writing
+
+| Skill | What it does | Try |
+|---|---|---|
+| [**lingo**](lingo/SKILL.md) | Rewrites what you want to say in another language the way a native speaker would, keeping or adjusting the tone, with a personal glossary of terms that stay as is. The result lands on the clipboard (macOS, Windows, Linux) and in `~/lingo/`. | `/lingo en I'll be 10 minutes late` |
+
 ### Memory
 
 | Skill | What it does | Try |
@@ -96,7 +102,7 @@ Portuguese.
 
 ## Quality
 
-- **Evals.** Seven of the eleven skills have a suite in `evals/<skill>/` of
+- **Evals.** Seven of the twelve skills have a suite in `evals/<skill>/` of
   behavior cases graded on real agent runs, several with trigger cases for when
   the skill should and should not activate. The suites stay out of the skill
   folders, so installing a skill does not ship fixtures written with deliberate
