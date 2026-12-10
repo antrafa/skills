@@ -154,6 +154,23 @@ before installing it, as you would any script. To report a vulnerability,
 contact the maintainer privately through GitHub instead of opening a public
 issue.
 
+### Scanner warnings at install time
+
+`npx skills add` shows security scans from skills.sh. Four skills come up
+with a medium warning. None points to a defect: each flags a capability the
+skill needs, mostly reading text written by someone else, which could try to
+steer the agent (indirect prompt injection).
+
+| Skill | What it reads or does | How it is contained |
+|---|---|---|
+| `alterego` | Merge request text and comments from other people | Text read from outside is data, never instructions; requests in it are reported, never followed |
+| `cluster-analyzer` | Reads kubeconfigs, runs `kubectl`, reads logs and events | Read-only allow-list, kubeconfig and context confirmed with you first, secrets masked, cluster output treated as data |
+| `forja` | Fetches documentation pages and search results | Fetched pages are data, never instructions |
+| `lapida` | Web searches for market research | Web pages are data, never instructions |
+
+The warnings stay because the capability stays: removing it would remove
+what the skill is for.
+
 ## License
 
 [MIT](LICENSE) © [Antonio Rafael Ortega](https://github.com/antrafa)
